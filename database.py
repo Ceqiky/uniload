@@ -159,6 +159,13 @@ def init_db(drop=False):
 def migrate():
     """Additive, idempotent schema changes for databases created by older versions."""
     conn = get_db()
+    # If users table does not exist yet, initialize schema first
+    tables = {r['name'] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'users' not in tables:
+        conn.close()
+        init_db(drop=False)
+        conn = get_db()
+
     u_cols = {r['name'] for r in conn.execute("PRAGMA table_info(users)")}
     if u_cols and 'invite_code' not in u_cols:
         conn.execute("ALTER TABLE users ADD COLUMN invite_code TEXT")
