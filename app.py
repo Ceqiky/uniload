@@ -3,6 +3,7 @@ import os
 import json
 import config
 from database import get_db, init_db, migrate
+from seed_data import seed_database
 from i18n import t, get_current_lang
 from routes_tma import tma_bp
 from services.load_service import get_dashboard_summary, get_all_teachers_load, get_teacher_profile
@@ -15,6 +16,21 @@ from services.gsheets_service import export_google_sheets_csv
 app = Flask(__name__)
 app.secret_key = config.SECRET_KEY
 app.register_blueprint(tma_bp)
+
+def ensure_database_ready():
+    """Ensure database exists and is populated with initial data."""
+    try:
+        conn = get_db()
+        c = conn.cursor()
+        c.execute("SELECT count(*) FROM teachers")
+        count = c.fetchone()[0]
+        conn.close()
+        if count == 0:
+            seed_database()
+    except Exception:
+        seed_database()
+
+ensure_database_ready()
 
 @app.before_request
 def before_request():
