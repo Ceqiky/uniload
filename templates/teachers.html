@@ -1,0 +1,240 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ t('nav_teachers') }} — {{ t('teachers_title') }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="fw-bold mb-1">{{ t('teachers_title') }}</h3>
+        <p class="text-muted mb-0">{{ t('teachers_subtitle') }}</p>
+    </div>
+    <button type="button" class="btn btn-primary shadow-sm" data-bs-toggle="modal" data-bs-target="#addTeacherModal">
+        <i class="bi bi-person-plus-fill me-1"></i> {{ t('add_teacher') }}
+    </button>
+</div>
+
+<!-- Filters and Search Bar -->
+<div class="filter-card mb-4 shadow-sm">
+    <div class="row g-2 align-items-center">
+        <div class="col-md-5">
+            <form method="GET" action="{{ url_for('teachers') }}" class="d-flex gap-2">
+                <input type="hidden" name="status" value="{{ current_filter }}">
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span>
+                    <input type="text" name="q" value="{{ search_query }}" class="form-control border-start-0" placeholder="{{ t('search_teachers_ph') }}">
+                    {% if search_query %}
+                    <a href="{{ url_for('teachers', status=current_filter) }}" class="btn btn-outline-secondary">{{ t('clear') }}</a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+        <div class="col-md-7">
+            <div class="d-flex justify-content-md-end gap-1 flex-wrap">
+                <a href="{{ url_for('teachers', status='all', q=search_query) }}" class="btn btn-sm {% if current_filter == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                    {{ t('all') }} ({{ teachers|length }})
+                </a>
+                <a href="{{ url_for('teachers', status='overload', q=search_query) }}" class="btn btn-sm {% if current_filter == 'overload' %}btn-danger{% else %}btn-outline-danger{% endif %}">
+                    <i class="bi bi-arrow-up-circle me-1"></i> {{ t('overload_filter') }}
+                </a>
+                <a href="{{ url_for('teachers', status='normal', q=search_query) }}" class="btn btn-sm {% if current_filter == 'normal' %}btn-success{% else %}btn-outline-success{% endif %}">
+                    <i class="bi bi-check-circle me-1"></i> {{ t('normal_filter') }}
+                </a>
+                <a href="{{ url_for('teachers', status='underload', q=search_query) }}" class="btn btn-sm {% if current_filter == 'underload' %}btn-warning{% else %}btn-outline-warning{% endif %}">
+                    <i class="bi bi-arrow-down-circle me-1"></i> {{ t('underload_filter') }}
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Teachers Table -->
+<div class="card border-0 shadow-sm rounded-3 overflow-hidden bg-white">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small">
+                <tr>
+                    <th>№</th>
+                    <th>{{ t('teacher') }}</th>
+                    <th>{{ t('code') }}</th>
+                    <th>{{ t('pos_degree') }}</th>
+                    <th>{{ t('rate') }}</th>
+                    <th class="text-center">{{ t('sem1') }}</th>
+                    <th class="text-center">{{ t('sem2') }}</th>
+                    <th>{{ t('year_actual') }}</th>
+                    <th>{{ t('norm') }}</th>
+                    <th>{{ t('deviation') }}</th>
+                    <th>{{ t('status') }}</th>
+                    <th class="text-end">{{ t('actions') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t_row in teachers %}
+                <tr>
+                    <td class="text-muted small">{{ loop.index }}</td>
+                    <td>
+                        <a href="{{ url_for('teacher_detail', id=t_row.id) }}" class="fw-bold text-decoration-none text-dark d-block">
+                            {{ t_row.short_name }}
+                        </a>
+                        <small class="text-muted">{{ t_row.full_name }}</small>
+                    </td>
+                    <td><span class="badge bg-light text-dark border">{{ t_row.code }}</span></td>
+                    <td>
+                        <div class="small fw-semibold">{{ t_row.position }}</div>
+                        <small class="text-muted">{{ t_row.degree }}</small>
+                    </td>
+                    <td><span class="badge bg-secondary-subtle text-secondary">{{ t_row.rate }}</span></td>
+                    <td class="text-center fw-semibold">{{ t_row.actual_sem1|num }}</td>
+                    <td class="text-center fw-semibold">{{ t_row.actual_sem2|num }}</td>
+                    <td>
+                        <div class="fw-bold">{{ t_row.actual_year|num }} <small class="text-muted">{{ t('credits_unit') }}</small></div>
+                        <small class="text-muted">{{ t_row.actual_hours|num }} {{ t('acad_hours_short') }}</small>
+                    </td>
+                    <td class="text-muted">{{ t_row.target_credits_year|num }}</td>
+                    <td>
+                        {% if t_row.delta > 0 %}
+                            <span class="text-danger fw-bold">+{{ t_row.delta|num }}</span>
+                        {% elif t_row.delta < 0 %}
+                            <span class="text-warning fw-bold">{{ t_row.delta|num }}</span>
+                        {% else %}
+                            <span class="text-success fw-bold">0.0</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="badge bg-{{ t_row.badge_class }}-subtle text-{{ t_row.badge_class }} border border-{{ t_row.badge_class }}-subtle">
+                            {{ t_row.percent }}%
+                        </span>
+                    </td>
+                    <td class="text-end">
+                        <div class="btn-group btn-group-sm">
+                            <a href="{{ url_for('teacher_detail', id=t_row.id) }}" class="btn btn-outline-primary" title="{{ t('personal_plan') }}">
+                                <i class="bi bi-file-earmark-person"></i>
+                            </a>
+                            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editModal{{ t_row.id }}" title="{{ t('edit') }}">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <form action="{{ url_for('delete_teacher', id=t_row.id) }}" method="POST" class="d-inline" onsubmit="return confirm('{{ t('confirm_delete_teacher', name=t_row.short_name) }}');">
+                                <button type="submit" class="btn btn-outline-danger" title="{{ t('delete') }}">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+
+                <!-- Edit Modal -->
+                <div class="modal fade" id="editModal{{ t_row.id }}" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-lg">
+                        <div class="modal-content">
+                            <form action="{{ url_for('edit_teacher', id=t_row.id) }}" method="POST">
+                                <div class="modal-header">
+                                    <h5 class="modal-title">{{ t('edit_teacher_title', name=t_row.short_name) }}</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label">{{ t('full_name') }}</label>
+                                            <input type="text" name="full_name" class="form-control" value="{{ t_row.full_name }}" required>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label">{{ t('short_name') }}</label>
+                                            <input type="text" name="short_name" class="form-control" value="{{ t_row.short_name }}" required>
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label">{{ t('code') }}</label>
+                                            <input type="text" name="code" class="form-control" value="{{ t_row.code }}" required>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label">{{ t('position') }}</label>
+                                            <input type="text" name="position" class="form-control" value="{{ t_row.position }}" required>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label">{{ t('degree') }}</label>
+                                            <input type="text" name="degree" class="form-control" value="{{ t_row.degree }}">
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label">{{ t('rate') }}</label>
+                                            <select name="rate" class="form-select">
+                                                <option value="1.0" {% if t_row.rate == 1.0 %}selected{% endif %}>1.0 (65 {{ t('credits_unit') }})</option>
+                                                <option value="0.75" {% if t_row.rate == 0.75 %}selected{% endif %}>0.75 (48.8 {{ t('credits_unit') }})</option>
+                                                <option value="0.5" {% if t_row.rate == 0.5 %}selected{% endif %}>0.5 (32.5 {{ t('credits_unit') }})</option>
+                                                <option value="0.25" {% if t_row.rate == 0.25 %}selected{% endif %}>0.25 (16.2 {{ t('credits_unit') }})</option>
+                                                <option value="1.25" {% if t_row.rate == 1.25 %}selected{% endif %}>1.25 (81.2 {{ t('credits_unit') }})</option>
+                                                <option value="1.5" {% if t_row.rate == 1.5 %}selected{% endif %}>1.5 (97.5 {{ t('credits_unit') }})</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label">{{ t('competencies_label') }}</label>
+                                            <textarea name="competencies" class="form-control" rows="2">{{ t_row.competencies }}</textarea>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{{ t('cancel') }}</button>
+                                    <button type="submit" class="btn btn-primary">{{ t('save') }}</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Teacher Modal -->
+<div class="modal fade" id="addTeacherModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form action="{{ url_for('add_teacher') }}" method="POST">
+                <div class="modal-header">
+                    <h5 class="modal-title">{{ t('add_teacher_title') }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">{{ t('full_name') }}</label>
+                            <input type="text" name="full_name" class="form-control" placeholder="Иванов И.И. / Бапиев И.М." required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">{{ t('short_name') }}</label>
+                            <input type="text" name="short_name" class="form-control" placeholder="Иванов И.И." required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">{{ t('code') }}</label>
+                            <input type="text" name="code" class="form-control" placeholder="ИИИ / БИМ" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('position') }}</label>
+                            <input type="text" name="position" class="form-control" value="Старший преподаватель / Аға оқытушы" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('degree') }}</label>
+                            <input type="text" name="degree" class="form-control" value="Магистр">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('rate') }}</label>
+                            <select name="rate" class="form-select">
+                                <option value="1.0" selected>1.0 (65 {{ t('credits_unit') }})</option>
+                                <option value="0.75">0.75 (48.8 {{ t('credits_unit') }})</option>
+                                <option value="0.5">0.5 (32.5 {{ t('credits_unit') }})</option>
+                                <option value="0.25">0.25 (16.2 {{ t('credits_unit') }})</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">{{ t('competencies_ph') }}</label>
+                            <textarea name="competencies" class="form-control" rows="2" placeholder="Java, Web, Networks, Database, AI..."></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{{ t('cancel') }}</button>
+                    <button type="submit" class="btn btn-primary">{{ t('add') }}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

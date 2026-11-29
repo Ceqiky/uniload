@@ -1,0 +1,186 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ p.teacher.short_name }} — {{ t('personal_plan') }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4 no-print">
+    <div class="d-flex align-items-center gap-3">
+        <a href="{{ url_for('teachers') }}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left"></i>
+        </a>
+        <div>
+            <h3 class="fw-bold mb-0">{{ p.teacher.full_name }}</h3>
+            <span class="badge bg-primary me-2">{{ p.teacher.code }}</span>
+            <span class="text-muted">{{ p.teacher.position }} • {{ p.teacher.degree }} • {{ t('rate') }}: {{ p.teacher.rate }}</span>
+        </div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('report_form2', teacher_id=p.teacher.id) }}" class="btn btn-outline-primary" target="_blank">
+            <i class="bi bi-file-earmark-pdf me-1"></i> {{ t('print_form2') }}
+        </a>
+        <button onclick="window.print()" class="btn btn-success">
+            <i class="bi bi-printer me-1"></i> {{ t('print_btn') }}
+        </button>
+    </div>
+</div>
+
+<!-- Teacher Metrics Overview -->
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card card-stat p-3">
+            <span class="text-muted small text-uppercase">{{ t('year_workload') }}</span>
+            <h3 class="fw-bold mt-1 mb-0">{{ p.total_credits|num }} <small class="fs-6 text-muted">{{ t('credits_unit') }}</small></h3>
+            <small class="text-muted">{{ p.total_hours|num }} {{ t('acad_hours') }}</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card card-stat p-3">
+            <span class="text-muted small text-uppercase">{{ t('target_norm') }}</span>
+            <h3 class="fw-bold mt-1 mb-0">{{ p.target_year|num }} <small class="fs-6 text-muted">{{ t('credits_unit') }}</small></h3>
+            <small class="{% if p.delta > 0 %}text-danger{% elif p.delta < 0 %}text-warning{% else %}text-success{% endif %} fw-semibold">
+                {{ t('deviation') }}: {{ p.delta|num }} {{ t('credits_unit') }}
+            </small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card card-stat p-3">
+            <span class="text-muted small text-uppercase">{{ t('sem1') }}</span>
+            <h3 class="fw-bold mt-1 mb-0 text-primary">{{ p.sem1_credits|num }} <small class="fs-6 text-muted">{{ t('credits_unit') }}</small></h3>
+            <small class="text-muted">{{ (p.sem1_credits * 30)|num }} {{ t('acad_hours_short') }}</small>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card card-stat p-3">
+            <span class="text-muted small text-uppercase">{{ t('sem2') }}</span>
+            <h3 class="fw-bold mt-1 mb-0 text-primary">{{ p.sem2_credits|num }} <small class="fs-6 text-muted">{{ t('credits_unit') }}</small></h3>
+            <small class="text-muted">{{ (p.sem2_credits * 30)|num }} {{ t('acad_hours_short') }}</small>
+        </div>
+    </div>
+</div>
+
+<!-- Progress and Alert -->
+<div class="card border-0 shadow-sm rounded-3 p-3 mb-4 bg-white">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="fw-semibold">{{ t('fulfillment_rate') }} <strong>{{ p.percent }}%</strong></span>
+        {% if p.percent > 105 %}
+            <span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="bi bi-exclamation-triangle me-1"></i>{{ t('overload_filter') }}</span>
+        {% elif p.percent < 92 %}
+            <span class="badge bg-warning-subtle text-warning border border-warning-subtle"><i class="bi bi-hourglass me-1"></i>{{ t('underload_filter') }}</span>
+        {% else %}
+            <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-circle me-1"></i>{{ t('normal_filter') }}</span>
+        {% endif %}
+    </div>
+    <div class="progress" style="height: 10px;">
+        <div class="progress-bar {% if p.percent > 105 %}bg-danger{% elif p.percent < 92 %}bg-warning{% else %}bg-success{% endif %}"
+             style="width: {{ [p.percent, 100]|min }}%"></div>
+    </div>
+</div>
+
+<!-- Semester 1 Load Table -->
+<div class="card border-0 shadow-sm rounded-3 overflow-hidden bg-white mb-4">
+    <div class="card-header bg-primary-subtle py-3 d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0 text-primary"><i class="bi bi-1-circle me-2"></i>{{ t('sem1_sheet_title') }}</h6>
+        <span class="badge bg-primary">{{ p.sem1_credits|num }} {{ t('credits_unit') }}</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small">
+                <tr>
+                    <th>№</th>
+                    <th>{{ t('course_name') }}</th>
+                    <th>{{ t('group') }}</th>
+                    <th>{{ t('students') }}</th>
+                    <th>{{ t('degree_level') }}</th>
+                    <th>{{ t('credits_count') }}</th>
+                    <th>{{ t('hours') }}</th>
+                    <th>{{ t('role') }}</th>
+                    <th>{{ t('status') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if p.sem1_items %}
+                    {% for item in p.sem1_items %}
+                    <tr>
+                        <td class="text-muted small">{{ loop.index }}</td>
+                        <td class="fw-semibold">{{ item.discipline_name }}</td>
+                        <td><span class="badge bg-light text-dark border">{{ item.groups }}</span></td>
+                        <td>{{ item.student_count }}</td>
+                        <td>
+                            {% if item.degree_level == 1 %}
+                                <span class="badge bg-info-subtle text-info">{{ t('master') }}</span>
+                            {% elif item.degree_level == 2 %}
+                                <span class="badge bg-dark">{{ t('doctorate') }}</span>
+                            {% else %}
+                                <span class="badge bg-light text-secondary">{{ t('bachelor') }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="fw-bold">{{ item.assigned_credits|num }}</td>
+                        <td>{{ item.assigned_hours|num }}</td>
+                        <td>{{ item.role }}</td>
+                        <td><span class="badge bg-success-subtle text-success">{{ item.status }}</span></td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="9" class="text-center text-muted py-4">{{ t('no_sem1_load') }}</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Semester 2 Load Table -->
+<div class="card border-0 shadow-sm rounded-3 overflow-hidden bg-white mb-4">
+    <div class="card-header bg-info-subtle py-3 d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0 text-info"><i class="bi bi-2-circle me-2"></i>{{ t('sem2_sheet_title') }}</h6>
+        <span class="badge bg-info text-dark">{{ p.sem2_credits|num }} {{ t('credits_unit') }}</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small">
+                <tr>
+                    <th>№</th>
+                    <th>{{ t('course_name') }}</th>
+                    <th>{{ t('group') }}</th>
+                    <th>{{ t('students') }}</th>
+                    <th>{{ t('degree_level') }}</th>
+                    <th>{{ t('credits_count') }}</th>
+                    <th>{{ t('hours') }}</th>
+                    <th>{{ t('role') }}</th>
+                    <th>{{ t('status') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if p.sem2_items %}
+                    {% for item in p.sem2_items %}
+                    <tr>
+                        <td class="text-muted small">{{ loop.index }}</td>
+                        <td class="fw-semibold">{{ item.discipline_name }}</td>
+                        <td><span class="badge bg-light text-dark border">{{ item.groups }}</span></td>
+                        <td>{{ item.student_count }}</td>
+                        <td>
+                            {% if item.degree_level == 1 %}
+                                <span class="badge bg-info-subtle text-info">{{ t('master') }}</span>
+                            {% elif item.degree_level == 2 %}
+                                <span class="badge bg-dark">{{ t('doctorate') }}</span>
+                            {% else %}
+                                <span class="badge bg-light text-secondary">{{ t('bachelor') }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="fw-bold">{{ item.assigned_credits|num }}</td>
+                        <td>{{ item.assigned_hours|num }}</td>
+                        <td>{{ item.role }}</td>
+                        <td><span class="badge bg-success-subtle text-success">{{ item.status }}</span></td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="9" class="text-center text-muted py-4">{{ t('no_sem2_load') }}</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

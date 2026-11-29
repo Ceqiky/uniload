@@ -1,0 +1,972 @@
+"""Workload operations for the mobile app: stream listing, candidate scoring,
+split allocations, bulk assignment, overload rebalancing, undo snapshots,
+and teacher self-service.
+
+One load item (учебный поток) can be shared by several teachers; each share is a row
+in `assignments` with its own assigned_credits. 1 credit = 30 academic hours."""
+import re
+
+from database import get_db
+
+HOURS_PER_CREDIT = 30.0
+EPS = 1e-6
+STEP = 0.5  # smallest credit share when splitting
+SPECIAL_CODES = {'ВАК1', 'ВАК2', 'ВАК3', 'ВАК4', 'МАГИСТР', 'САҒАТ'}
+
+
+class OpError(ValueError):
+    """Validation error with a translatable code."""
+    def __init__(self, code, **params):
+        super().__init__(code)
+        self.code = code
+        self.params = params
+
+
+def _is_vacancy(code, flag=0):
+    c = (code or '').upper()
+    return bool(flag) or c.startswith('ВАК') or c in ('МАГИСТР', 'САҒАТ')
+
+
+def _is_pool(code):
+    return (code or '').upper() in ('МАГИСТР', 'САҒАТ')
+
+
+def _name(row, lang, base='name'):
+    d = dict(row) if not isinstance(row, dict) else row
+    return (d.get(f'{base}_kk') if lang == 'kk' and d.get(f'{base}_kk') else d.get(f'{base}_ru')) or d.get(base, '')
+
+
+# ---------------------------------------------------------------- read models
+
+def teacher_totals(conn):
+    """{teacher_id: {'sem1':x,'sem2':y,'year':z}} in a single query."""
+    rows = conn.execute("""
+        SELECT a.teacher_id, d.semester, SUM(a.assigned_credits) AS cr
+        FROM assignments a
+        JOIN load_items li ON li.id = a.load_item_id
+        JOIN disciplines d ON d.id = li.discipline_id
+        GROUP BY a.teacher_id, d.semester
+    """).fetchall()
+    out = {}
+    for r in rows:
+        t = out.setdefault(r['teacher_id'], {'sem1': 0.0, 'sem2': 0.0, 'year': 0.0})
+        t['sem1' if r['semester'] == 1 else 'sem2'] += r['cr']
+        t['year'] += r['cr']
+    return out
+
+
+def list_teachers(lang):
+    conn = get_db()
+    totals = teacher_totals(conn)
+    rows = conn.execute("""
+        SELECT id, full_name, short_name, code, position_ru, position_kk, degree_ru, degree_kk, rate,
+               target_credits_sem1, target_credits_sem2, target_credits_year, competencies,
+               COALESCE(is_vacancy, 0) AS is_vacancy
+        FROM teachers WHERE is_active = 1 ORDER BY is_vacancy ASC, short_name ASC
+    """).fetchall()
+    conn.close()
+    out = []
+    for r in rows:
+        tot = totals.get(r['id'], {'sem1': 0.0, 'sem2': 0.0, 'year': 0.0})
+        target = r['target_credits_year'] or r['rate'] * 65.0
+        pct = round(tot['year'] / target * 100) if target else 0
+        status = 'overload' if pct > 105 else ('underload' if pct < 92 else 'normal')
+        out.append({
+            'id': r['id'],
+            'full_name': r['full_name'],
+            'short_name': r['short_name'],
+            'code': r['code'],
+            'is_vacancy': _is_vacancy(r['code'], r['is_vacancy']),
+            'is_pool': _is_pool(r['code']),
+            'position': (r['position_kk'] if lang == 'kk' and r['position_kk'] else r['position_ru']),
+            'position_ru': r['position_ru'] or '',
+            'position_kk': r['position_kk'] or '',
+            'degree': (r['degree_kk'] if lang == 'kk' and r['degree_kk'] else r['degree_ru']),
+            'degree_ru': r['degree_ru'] or '',
+            'degree_kk': r['degree_kk'] or '',
+            'rate': r['rate'],
+            'target_sem1': r['target_credits_sem1'],
+            'target_sem2': r['target_credits_sem2'],
+            'target': round(target, 1),
+            'sem1': round(tot['sem1'], 1),
+            'sem2': round(tot['sem2'], 1),
+            'year': round(tot['year'], 1),
+            'hours': round(tot['year'] * HOURS_PER_CREDIT),
+            'free': round(target - tot['year'], 1),
+            'percent': pct,
+            'status': status,
+            'competencies': r['competencies'] or '',
+        })
+    return out
+
+
+def _allocations(conn, item_ids=None):
+    sql = """SELECT a.load_item_id, a.teacher_id, t.short_name, t.code,
+                    COALESCE(t.is_vacancy, 0) AS is_vacancy, a.assigned_credits
+             FROM assignments a JOIN teachers t ON t.id = a.teacher_id"""
+    params = ()
+    if item_ids is not None:
+        if not item_ids:
+            return {}
+        sql += f" WHERE a.load_item_id IN ({','.join('?' * len(item_ids))})"
+        params = tuple(item_ids)
+    out = {}
+    for r in conn.execute(sql + " ORDER BY a.assigned_credits DESC, t.short_name", params):
+        out.setdefault(r['load_item_id'], []).append({
+            'teacher_id': r['teacher_id'],
+            'short_name': r['short_name'],
+            'code': r['code'],
+            'is_vacancy': _is_vacancy(r['code'], r['is_vacancy']),
+            'credits': round(r['assigned_credits'], 2),
+        })
+    return out
+
+
+def _stream_dict(r, allocs, lang):
+    assigned = round(sum(a['credits'] for a in allocs), 2)
+    remaining = round(max(0.0, r['credits'] - assigned), 2)
+    return {
+        'id': r['id'],
+        'discipline_id': r['discipline_id'],
+        'discipline': _name(r, lang),
+        'discipline_ru': r['name_ru'] or r['name'],
+        'discipline_kk': r['name_kk'] or r['name_ru'] or r['name'],
+        'semester': r['semester'],
+        'level': r['degree_level'],            # 0 bachelor, 1 master, 2 doctorate
+        'groups': r['groups'],
+        'students': r['student_count'] or 0,
+        'subgroups': r['subgroups_count'] or 0,
+        'with_lecture': r['has_lecture'] == 1,
+        'credits': round(r['credits'], 2),
+        'hours': round(r['credits'] * HOURS_PER_CREDIT),
+        'allocations': allocs,
+        'assigned': assigned,
+        'remaining': remaining,
+        'has_vacancy': any(a['is_vacancy'] for a in allocs),
+        'is_split': len(allocs) > 1,
+        'status': 'free' if assigned < EPS else ('partial' if remaining > EPS else 'full'),
+    }
+
+
+_STREAM_SQL = """
+    SELECT li.id, li.discipline_id, li.groups, li.student_count, li.subgroups_count,
+           li.has_lecture, li.credits, li.degree_level,
+           d.name, d.name_ru, d.name_kk, d.semester
+    FROM load_items li JOIN disciplines d ON d.id = li.discipline_id
+"""
+
+
+def list_streams(lang, teacher_id=None):
+    conn = get_db()
+    allocs = _allocations(conn)
+    rows = conn.execute(_STREAM_SQL + " ORDER BY d.semester, d.name_ru, li.item_order, li.id").fetchall()
+    conn.close()
+    out = [_stream_dict(r, allocs.get(r['id'], []), lang) for r in rows]
+    if teacher_id is not None:
+        out = [s for s in out if any(a['teacher_id'] == teacher_id for a in s['allocations'])]
+    return out
+
+
+def get_stream(conn, item_id, lang):
+    r = conn.execute(_STREAM_SQL + " WHERE li.id = ?", (item_id,)).fetchone()
+    if not r:
+        raise OpError('not_found')
+    return _stream_dict(r, _allocations(conn, [item_id]).get(item_id, []), lang)
+
+
+# ---------------------------------------------------------------- recommendations
+
+_WORD = re.compile(r'[\w]+', re.UNICODE)
+
+
+def _stems(text):
+    tokens = set()
+    for w in _WORD.findall((text or '').lower()):
+        if len(w) >= 4:
+            tokens.add(w[:5])
+        elif w in ('икт', 'акт', 'web', 'sql', 'iot', 'сет', 'баз'):
+            tokens.add(w)
+    return tokens
+
+
+def score_candidates(stream, teachers, competencies, degrees, extra_load=None, need_override=None):
+    """Ranks teachers for a stream. Score 0..100 from three signals:
+         capacity 45%  free annual credits vs credits needed
+         profile  35%  overlap between discipline name and teacher competencies
+         semester 20%  free credits in the stream's semester (keeps semesters balanced)
+    Hard rule: master/doctorate streams are never offered to master's students."""
+    need = need_override if need_override is not None else (
+        stream['remaining'] if stream['remaining'] > EPS else stream['credits']
+    )
+    disc_text = f"{stream.get('discipline', '')} {stream.get('discipline_ru', '')}"
+    disc = _stems(disc_text)
+    is_general_it = bool({'инфор', 'цифро', 'компь', 'прогр', 'данных', 'ақпар'} & disc)
+    current = {a['teacher_id'] for a in stream['allocations']}
+    extra_load = extra_load or {}
+    ranked = []
+
+    for t in teachers:
+        degree = (degrees.get(t['id']) or '').lower()
+        if stream['level'] >= 1 and 'магистрант' in degree:
+            continue
+
+        added = extra_load.get(t['id'], 0.0)
+        free = t['target'] - t['year'] - added
+        sem_key, sem_target = ('sem1', t['target_sem1']) if stream['semester'] == 1 else ('sem2', t['target_sem2'])
+        sem_free = (sem_target or t['target'] / 2) - t[sem_key] - added
+
+        cap = max(0.0, min(1.0, free / need)) if need else 0.0
+        comp_words = _stems(competencies.get(t['id'], ''))
+        overlap = len(disc & comp_words)
+        prof = min(1.0, overlap / max(1, min(2, len(disc)))) if overlap else (0.35 if is_general_it and comp_words else 0.0)
+        sem = max(0.0, min(1.0, sem_free / need)) if need else 0.0
+
+        score = round(100 * (0.45 * cap + 0.35 * prof + 0.20 * sem))
+
+        is_senior = any(k in degree for k in ('к.т.н', 'к.ф.-м', 'т.ғ.к', 'ф.-м.ғ', 'доцент', 'профессор', 'phd', 'доктор'))
+        if stream['level'] >= 1:
+            score = min(100, score + 10) if is_senior else round(score * 0.65)
+        if t.get('is_vacancy'):
+            score = round(score * 0.72)  # Prefer real faculty over unfilled vacancies
+
+        reasons = []
+        if overlap > 0:
+            reasons.append({'code': 'profile'})
+        if stream['level'] >= 1 and is_senior:
+            reasons.append({'code': 'senior_degree'})
+        if free >= need - EPS:
+            reasons.append({'code': 'free', 'value': round(free, 1)})
+        elif free > 0:
+            reasons.append({'code': 'partial_free', 'value': round(free, 1)})
+        else:
+            reasons.append({'code': 'overload', 'value': round(need - free, 1)})
+        if sem_free >= need - EPS:
+            reasons.append({'code': 'sem_ok', 'sem': stream['semester']})
+        elif sem_free < 0:
+            reasons.append({'code': 'sem_busy'})
+
+        ranked.append({
+            'teacher_id': t['id'],
+            'short_name': t['short_name'],
+            'code': t['code'],
+            'position': t['position'],
+            'is_vacancy': t.get('is_vacancy', False),
+            'is_pool': t.get('is_pool', False),
+            'score': max(0, min(99, score)),
+            'free': round(free, 1),
+            'year': round(t['year'] + added, 1),
+            'target': t['target'],
+            'already': t['id'] in current,
+            'reasons': reasons,
+        })
+    ranked.sort(key=lambda c: (-c['score'], -c['free']))
+    return ranked
+
+
+def _teacher_meta(conn):
+    comp, deg = {}, {}
+    for r in conn.execute("SELECT id, competencies, degree_ru FROM teachers"):
+        comp[r['id']] = r['competencies']
+        deg[r['id']] = r['degree_ru']
+    return comp, deg
+
+
+def candidates_for(item_id, lang, limit=3):
+    conn = get_db()
+    stream = get_stream(conn, item_id, lang)
+    comp, deg = _teacher_meta(conn)
+    conn.close()
+    ranked = score_candidates(stream, list_teachers(lang), comp, deg)
+    top = [c for c in ranked if not c['already'] and not c['is_vacancy']][:limit]
+    if len(top) < limit:
+        top += [c for c in ranked if not c['already'] and c not in top][:limit - len(top)]
+    return stream, top, ranked
+
+
+def suggestions(lang):
+    """Produces two kinds of concrete 1-tap actions:
+      1. kind='allocate'  — assign free/partial streams to best available teacher
+      2. kind='rebalance' — transfer concrete stream shares off overloaded faculty (>105%)
+                            to underloaded real staff with matching competencies."""
+    conn = get_db()
+    comp, deg = _teacher_meta(conn)
+    conn.close()
+    teachers = list_teachers(lang)
+    t_by_id = {t['id']: t for t in teachers}
+    streams = list_streams(lang)
+    extra = {}
+    plan = []
+
+    # 1. Free or partially allocated streams
+    for s in streams:
+        if s['status'] == 'full':
+            continue
+        ranked = [c for c in score_candidates(s, teachers, comp, deg, extra) if not c['already'] and not c['is_vacancy']]
+        if not ranked:
+            continue
+        best = ranked[0]
+        if best['free'] < s['remaining'] * 0.5:
+            continue
+        extra[best['teacher_id']] = extra.get(best['teacher_id'], 0.0) + s['remaining']
+        plan.append({
+            'kind': 'allocate',
+            'stream': s,
+            'credits': s['remaining'],
+            'from_teacher': None,
+            'candidate': best,
+        })
+
+    # 2. Concrete overload transfers
+    overloaded = sorted(
+        [t for t in teachers if t['status'] == 'overload' and not t['is_vacancy']],
+        key=lambda x: x['year'] - x['target'],
+        reverse=True,
+    )
+    real_staff = [t for t in teachers if t['code'] not in SPECIAL_CODES]
+
+    for ot in overloaded:
+        excess = round(ot['year'] + extra.get(ot['id'], 0.0) - ot['target'], 1)
+        if excess <= 1.0:
+            continue
+        # Streams where this overloaded teacher holds a share
+        held = []
+        for s in streams:
+            for a in s['allocations']:
+                if a['teacher_id'] == ot['id'] and a['credits'] <= excess + 5.0:
+                    held.append((abs(a['credits'] - excess), a['credits'], s))
+        held.sort(key=lambda x: x[0])
+
+        for _, share_cr, s in held:
+            if excess <= 1.0:
+                break
+            ranked = [
+                c for c in score_candidates(s, real_staff, comp, deg, extra, need_override=share_cr)
+                if c['teacher_id'] != ot['id'] and not c['already'] and c['free'] >= share_cr
+            ]
+            if not ranked:
+                continue
+            best = ranked[0]
+            extra[ot['id']] = extra.get(ot['id'], 0.0) - share_cr
+            extra[best['teacher_id']] = extra.get(best['teacher_id'], 0.0) + share_cr
+            excess = round(excess - share_cr, 1)
+            plan.append({
+                'kind': 'rebalance',
+                'stream': s,
+                'credits': share_cr,
+                'from_teacher': {
+                    'teacher_id': ot['id'],
+                    'short_name': t_by_id[ot['id']]['short_name'],
+                    'year': ot['year'],
+                    'target': ot['target'],
+                    'percent': ot['percent'],
+                },
+                'candidate': best,
+            })
+
+    return plan[:12]
+
+
+# ---------------------------------------------------------------- writes
+
+def _snapshot(conn, item_ids):
+    allocs = _allocations(conn, list(item_ids))
+    return {str(i): [{'teacher_id': a['teacher_id'], 'credits': a['credits']} for a in allocs.get(i, [])]
+            for i in item_ids}
+
+
+def _write_allocations(conn, item_id, allocations):
+    item = conn.execute("SELECT id, credits FROM load_items WHERE id = ?", (item_id,)).fetchone()
+    if not item:
+        raise OpError('not_found')
+
+    merged = {}
+    for a in allocations:
+        tid = int(a['teacher_id'])
+        cr = round(float(a['credits']), 2)
+        if cr <= 0:
+            raise OpError('bad_credits')
+        merged[tid] = round(merged.get(tid, 0.0) + cr, 2)
+    total = sum(merged.values())
+    if total > item['credits'] + EPS:
+        raise OpError('over_capacity', total=round(total, 2), credits=item['credits'])
+
+    teachers = {}
+    if merged:
+        teachers = {r['id']: r for r in conn.execute(
+            f"SELECT id, code, position_ru, position_kk FROM teachers WHERE id IN ({','.join('?' * len(merged))})",
+            tuple(merged))}
+        if len(teachers) != len(merged):
+            raise OpError('teacher_not_found')
+
+    conn.execute("DELETE FROM assignments WHERE load_item_id = ?", (item_id,))
+    for tid, cr in merged.items():
+        t = teachers[tid]
+        conn.execute("""INSERT INTO assignments (load_item_id, teacher_id, assigned_credits, assigned_hours, role, role_ru, role_kk)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                     (item_id, tid, cr, round(cr * HOURS_PER_CREDIT, 1), t['position_ru'], t['position_ru'], t['position_kk']))
+    codes = ', '.join(teachers[t]['code'] for t in merged)
+    conn.execute("UPDATE load_items SET assigned_teacher_code = ? WHERE id = ?", (codes, item_id))
+
+
+def set_allocations(item_id, allocations, actor):
+    """Replaces all shares of one stream. Empty list = unassign. Returns undo snapshot."""
+    conn = get_db()
+    try:
+        snap = _snapshot(conn, [item_id])
+        _write_allocations(conn, item_id, allocations)
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TMA_SET', ?)",
+                     (f"{actor}: item {item_id} -> {allocations}",))
+        conn.commit()
+        return snap
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def quick_assign_stream(item_id, teacher_id, actor, replace_teacher_id=None):
+    """Smart 1-tap assignment:
+      * If replace_teacher_id is given -> swaps only that teacher's share to teacher_id.
+      * If stream has free/remaining credits -> assigns remaining credits to teacher_id (preserves co-teachers).
+      * If stream is already full and replace_teacher_id is None -> adds teacher_id as a co-teacher
+        and splits stream credits evenly across all assigned teachers."""
+    teacher_id = int(teacher_id)
+    conn = get_db()
+    try:
+        item = conn.execute("SELECT id, credits FROM load_items WHERE id = ?", (item_id,)).fetchone()
+        if not item:
+            raise OpError('not_found')
+        snap = _snapshot(conn, [item_id])
+        current = _allocations(conn, [item_id]).get(item_id, [])
+        total_cr = round(float(item['credits']), 2)
+        assigned = sum(a['credits'] for a in current)
+        remaining = round(total_cr - assigned, 2)
+
+        if replace_teacher_id is not None:
+            rid = int(replace_teacher_id)
+            new_allocs = [
+                {'teacher_id': teacher_id if a['teacher_id'] == rid else a['teacher_id'], 'credits': a['credits']}
+                for a in current
+            ]
+        elif remaining > EPS:
+            new_allocs = [{'teacher_id': a['teacher_id'], 'credits': a['credits']} for a in current]
+            new_allocs.append({'teacher_id': teacher_id, 'credits': remaining})
+        elif not current:
+            new_allocs = [{'teacher_id': teacher_id, 'credits': total_cr}]
+        else:
+            existing_ids = [a['teacher_id'] for a in current]
+            if teacher_id not in existing_ids:
+                existing_ids.append(teacher_id)
+            n = len(existing_ids)
+            raw_share = total_cr / n
+            if raw_share >= 0.5:
+                share = round(int(raw_share * 2) / 2.0, 2)
+            else:
+                share = max(0.05, round(raw_share, 2))
+            first_share = round(total_cr - share * (n - 1), 2)
+            if first_share <= 0:
+                share = round(total_cr / n, 2)
+                first_share = round(total_cr - share * (n - 1), 2)
+            new_allocs = [
+                {'teacher_id': tid, 'credits': first_share if idx == 0 else share}
+                for idx, tid in enumerate(existing_ids)
+            ]
+
+        _write_allocations(conn, item_id, new_allocs)
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TMA_QUICK', ?)",
+                     (f"{actor}: item {item_id} -> teacher {teacher_id}",))
+        conn.commit()
+        return snap
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def transfer_share(item_id, from_teacher_id, to_teacher_id, actor):
+    """Transfers `from_teacher_id`'s share of `item_id` to `to_teacher_id`."""
+    return quick_assign_stream(int(item_id), int(to_teacher_id), actor, replace_teacher_id=int(from_teacher_id))
+
+
+def bulk_assign(item_ids, teacher_id, actor, mode='smart'):
+    """Assigns multiple streams in one atomic transaction.
+      mode='smart': if stream has remaining > 0 -> fills remaining;
+                    else if stream has a vacancy share -> replaces vacancy;
+                    else -> assigns full stream to teacher_id.
+      mode='replace': assigns full stream credits to teacher_id."""
+    item_ids = [int(i) for i in dict.fromkeys(item_ids)]
+    teacher_id = int(teacher_id)
+    if not item_ids:
+        raise OpError('nothing_selected')
+    conn = get_db()
+    try:
+        snap = _snapshot(conn, item_ids)
+        allocs = _allocations(conn, item_ids)
+        for iid in item_ids:
+            item = conn.execute("SELECT credits FROM load_items WHERE id = ?", (iid,)).fetchone()
+            if not item:
+                raise OpError('not_found')
+            current = allocs.get(iid, [])
+            remaining = round(item['credits'] - sum(a['credits'] for a in current), 2)
+            if mode == 'replace' or len(current) <= 1 and remaining <= EPS:
+                new_allocs = [{'teacher_id': teacher_id, 'credits': item['credits']}]
+            elif remaining > EPS:
+                new_allocs = [{'teacher_id': a['teacher_id'], 'credits': a['credits']} for a in current]
+                new_allocs.append({'teacher_id': teacher_id, 'credits': remaining})
+            else:
+                vac = next((a for a in current if a['is_vacancy']), None)
+                if vac:
+                    new_allocs = [
+                        {'teacher_id': teacher_id if a['teacher_id'] == vac['teacher_id'] else a['teacher_id'], 'credits': a['credits']}
+                        for a in current
+                    ]
+                else:
+                    new_allocs = [{'teacher_id': teacher_id, 'credits': item['credits']}]
+            _write_allocations(conn, iid, new_allocs)
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TMA_BULK', ?)",
+                     (f"{actor}: items {item_ids} -> teacher {teacher_id}",))
+        conn.commit()
+        return snap
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def apply_plan(actions, actor):
+    """Applies a batch of balancer actions: [{'item_id', 'teacher_id', 'from_teacher_id'?}]."""
+    if not actions:
+        raise OpError('nothing_selected')
+    conn = get_db()
+    try:
+        ids = [int(a['item_id']) for a in actions]
+        snap = _snapshot(conn, ids)
+        for a in actions:
+            iid = int(a['item_id'])
+            to_tid = int(a['teacher_id'])
+            from_tid = a.get('from_teacher_id')
+            item = conn.execute("SELECT credits FROM load_items WHERE id = ?", (iid,)).fetchone()
+            if not item:
+                continue
+            current = _allocations(conn, [iid]).get(iid, [])
+            if from_tid:
+                from_tid = int(from_tid)
+                new_allocs = [
+                    {'teacher_id': to_tid if x['teacher_id'] == from_tid else x['teacher_id'], 'credits': x['credits']}
+                    for x in current
+                ]
+                _write_allocations(conn, iid, new_allocs)
+            else:
+                remaining = round(item['credits'] - sum(x['credits'] for x in current), 2)
+                if remaining > EPS:
+                    new_allocs = [{'teacher_id': x['teacher_id'], 'credits': x['credits']} for x in current]
+                    new_allocs.append({'teacher_id': to_tid, 'credits': remaining})
+                    _write_allocations(conn, iid, new_allocs)
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TMA_PLAN', ?)", (f"{actor}: {len(actions)} items",))
+        conn.commit()
+        return snap
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def restore(snapshot, actor):
+    """Undo: writes back allocations captured before a change."""
+    conn = get_db()
+    try:
+        for iid, allocs in snapshot.items():
+            _write_allocations(conn, int(iid), allocs)
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TMA_UNDO', ?)", (f"{actor}: {list(snapshot)}",))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- teacher self-service
+
+def teacher_home(teacher_id, lang):
+    teacher = next((t for t in list_teachers(lang) if t['id'] == teacher_id), None)
+    if not teacher:
+        raise OpError('not_found')
+    streams = list_streams(lang, teacher_id=teacher_id)
+    for s in streams:
+        s['my_credits'] = round(sum(a['credits'] for a in s['allocations'] if a['teacher_id'] == teacher_id), 2)
+        s['my_hours'] = round(s['my_credits'] * HOURS_PER_CREDIT)
+    conn = get_db()
+    confirmed = conn.execute("""SELECT created_at FROM teacher_requests
+                                WHERE teacher_id = ? AND request_type = 'approve_load'
+                                ORDER BY id DESC LIMIT 1""", (teacher_id,)).fetchone()
+    my_reqs = conn.execute("""SELECT id, request_type, message, status, created_at
+                              FROM teacher_requests WHERE teacher_id = ?
+                              ORDER BY id DESC LIMIT 20""", (teacher_id,)).fetchall()
+    conn.close()
+    return {
+        'teacher': teacher,
+        'streams': streams,
+        'confirmed_at': confirmed['created_at'] if confirmed else None,
+        'requests': [dict(r) for r in my_reqs],
+    }
+
+
+def create_request(teacher_id, kind, message, item_id=None):
+    if kind not in ('approve_load', 'comment'):
+        raise OpError('bad_request')
+    message = (message or '').strip()[:1000]
+    if kind == 'comment' and not message:
+        raise OpError('empty_message')
+    conn = get_db()
+    conn.execute("""INSERT INTO teacher_requests (teacher_id, request_type, load_item_id, message, status)
+                    VALUES (?, ?, ?, ?, ?)""",
+                 (teacher_id, kind, item_id, message or 'OK', 'approved' if kind == 'approve_load' else 'pending'))
+    conn.commit()
+    conn.close()
+
+
+def list_requests(lang, teacher_id=None):
+    conn = get_db()
+    sql = """SELECT r.id, r.teacher_id, t.short_name, r.request_type, r.message, r.status, r.created_at,
+                    r.load_item_id, d.name_ru, d.name_kk, d.name, li.groups
+             FROM teacher_requests r
+             JOIN teachers t ON t.id = r.teacher_id
+             LEFT JOIN load_items li ON li.id = r.load_item_id
+             LEFT JOIN disciplines d ON d.id = li.discipline_id"""
+    params = ()
+    if teacher_id is not None:
+        sql += " WHERE r.teacher_id = ?"
+        params = (teacher_id,)
+    rows = conn.execute(sql + " ORDER BY r.id DESC LIMIT 200", params).fetchall()
+    conn.close()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d['discipline'] = _name(d, lang) if d.get('name_ru') else None
+        for k in ('name', 'name_ru', 'name_kk'):
+            d.pop(k, None)
+        out.append(d)
+    return out
+
+
+def resolve_request(req_id, status):
+    if status not in ('approved', 'rejected', 'pending'):
+        raise OpError('bad_request')
+    conn = get_db()
+    conn.execute("UPDATE teacher_requests SET status = ? WHERE id = ?", (status, req_id))
+    conn.commit()
+    conn.close()
+
+
+# ---------------------------------------------------------------- directory & curriculum CRUD
+
+POSITIONS_BI = {
+    'Заведующий кафедрой': ('Заведующий кафедрой', 'Кафедра меңгерушісі'),
+    'Кафедра меңгерушісі': ('Заведующий кафедрой', 'Кафедра меңгерушісі'),
+    'Профессор': ('Профессор', 'Профессор'),
+    'Доцент': ('Доцент', 'Доцент'),
+    'Старший преподаватель': ('Старший преподаватель', 'Аға оқытушы'),
+    'Аға оқытушы': ('Старший преподаватель', 'Аға оқытушы'),
+    'Преподаватель': ('Преподаватель', 'Оқытушы'),
+    'Оқытушы': ('Преподаватель', 'Оқытушы'),
+    'Ассистент': ('Ассистент', 'Ассистент'),
+}
+
+DEGREES_BI = {
+    'Магистр': ('Магистр', 'Магистр'),
+    'PhD': ('PhD', 'PhD'),
+    'к.т.н.': ('к.т.н.', 'т.ғ.к.'),
+    'т.ғ.к.': ('к.т.н.', 'т.ғ.к.'),
+    'д.т.н.': ('д.т.н.', 'т.ғ.д.'),
+    'т.ғ.д.': ('д.т.н.', 'т.ғ.д.'),
+    'Без степени': ('Без степени', 'Дәрежесіз'),
+    'Дәрежесіз': ('Без степени', 'Дәрежесіз'),
+}
+
+
+def get_department_settings(lang='ru'):
+    conn = get_db()
+    row = conn.execute("SELECT * FROM departments ORDER BY id LIMIT 1").fetchone()
+    conn.close()
+    if not row:
+        return {
+            'name': 'Кафедра',
+            'name_ru': 'Высшая школа «Вычислительная техника»',
+            'name_kk': '«Есептеу техникасы» жоғары мектебі',
+            'head_name': '',
+            'academic_year': '2022–2023',
+            'norm_credits': 65.0,
+        }
+    d = dict(row)
+    return {
+        'id': d['id'],
+        'name': d.get('name_kk') if lang == 'kk' and d.get('name_kk') else (d.get('name_ru') or d.get('name')),
+        'name_ru': d.get('name_ru') or d.get('name') or '',
+        'name_kk': d.get('name_kk') or d.get('name_ru') or '',
+        'head_name': d.get('head_name') or '',
+        'academic_year': d.get('academic_year') or '2022–2023',
+        'norm_credits': float(d.get('norm_credits') or 65.0),
+    }
+
+
+def update_department_settings(data, actor):
+    name_ru = (data.get('name_ru') or '').strip() or 'Кафедра'
+    name_kk = (data.get('name_kk') or '').strip() or name_ru
+    head_name = (data.get('head_name') or '').strip()
+    academic_year = (data.get('academic_year') or '2022–2023').strip()
+    norm_credits = max(10.0, float(data.get('norm_credits') or 65.0))
+
+    conn = get_db()
+    row = conn.execute("SELECT id FROM departments ORDER BY id LIMIT 1").fetchone()
+    if row:
+        conn.execute("""
+            UPDATE departments
+            SET name = ?, name_ru = ?, name_kk = ?, head_name = ?, academic_year = ?, norm_credits = ?
+            WHERE id = ?
+        """, (name_ru, name_ru, name_kk, head_name, academic_year, norm_credits, row['id']))
+    else:
+        conn.execute("""
+            INSERT INTO departments (name, name_ru, name_kk, code, head_name, academic_year, norm_credits)
+            VALUES (?, ?, ?, 'DEPT', ?, ?, ?)
+        """, (name_ru, name_ru, name_kk, head_name, academic_year, norm_credits))
+    conn.execute("INSERT INTO audit_logs (action, details) VALUES ('DEPT_SET', ?)", (f"{actor}: {name_ru}",))
+    conn.commit()
+    conn.close()
+
+
+def _make_short_name(full_name):
+    parts = [p for p in full_name.replace('.', ' ').split() if p]
+    if not parts:
+        return full_name
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts[1]) == 1:
+        initials = '.'.join(p[0].upper() for p in parts[1:3]) + '.'
+        return f"{parts[0]} {initials}"
+    initials = '.'.join(p[0].upper() for p in parts[1:3]) + '.'
+    return f"{parts[0]} {initials}"
+
+
+def _unique_code(conn, raw_code, full_name, is_vacancy, exclude_id=None):
+    base = (raw_code or '').strip().upper()
+    if not base:
+        if is_vacancy:
+            base = 'ВАК'
+        else:
+            words = [w for w in re.findall(r'[А-ЯЁӘІҢҒҮҰҚӨҺA-Za-z]+', full_name) if w]
+            base = ''.join(w[0].upper() for w in words[:3]) or 'ПРП'
+    candidate = base
+    n = 1
+    while True:
+        row = conn.execute(
+            "SELECT id FROM teachers WHERE UPPER(code) = UPPER(?) AND id != COALESCE(?, -1)",
+            (candidate, exclude_id),
+        ).fetchone()
+        if not row:
+            return candidate
+        n += 1
+        candidate = f"{base}{n}"
+
+
+def save_teacher(data, actor, teacher_id=None):
+    """Creates or updates a teacher or open vacancy slot; syncs user account & invite code."""
+    from services.tma_auth import new_invite_code
+
+    is_vacancy = 1 if data.get('is_vacancy') else 0
+    full_name = (data.get('full_name') or '').strip()
+    conn = get_db()
+    try:
+        dept = conn.execute("SELECT norm_credits FROM departments ORDER BY id LIMIT 1").fetchone()
+        base_norm = float(dept['norm_credits']) if dept and dept['norm_credits'] else 65.0
+
+        if not full_name and is_vacancy:
+            cnt = conn.execute("SELECT COUNT(*) FROM teachers WHERE COALESCE(is_vacancy, 0) = 1").fetchone()[0] + 1
+            full_name = f"Вакансия {cnt}"
+        if not full_name:
+            raise OpError('empty_name')
+
+        short_name = (data.get('short_name') or '').strip() or (full_name if is_vacancy else _make_short_name(full_name))
+        code = _unique_code(conn, data.get('code'), full_name, is_vacancy, exclude_id=teacher_id)
+
+        pos_in = (data.get('position') or 'Старший преподаватель').strip()
+        pos_ru, pos_kk = POSITIONS_BI.get(pos_in, (pos_in, data.get('position_kk') or pos_in))
+        if is_vacancy and 'вакант' not in pos_ru.lower():
+            pos_ru = f"{pos_ru} (вакант)"
+            pos_kk = f"{pos_kk} (вакант)"
+        elif not is_vacancy:
+            pos_ru = pos_ru.replace(' (вакант)', '').strip()
+            pos_kk = pos_kk.replace(' (вакант)', '').strip()
+
+        deg_in = (data.get('degree') or 'Магистр').strip()
+        deg_ru, deg_kk = DEGREES_BI.get(deg_in, (deg_in, data.get('degree_kk') or deg_in))
+
+        rate = max(0.1, min(2.0, float(data.get('rate') or 1.0)))
+        target_year = float(data.get('target') or round(rate * base_norm, 1))
+        target_sem1 = round(target_year / 2.0, 1)
+        target_sem2 = round(target_year - target_sem1, 1)
+        competencies = (data.get('competencies') or '').strip()
+        role = data.get('role') if data.get('role') in ('admin', 'teacher', 'viewer') else 'teacher'
+
+        if teacher_id:
+            existing = conn.execute("SELECT id, code FROM teachers WHERE id = ?", (teacher_id,)).fetchone()
+            if not existing:
+                raise OpError('not_found')
+            conn.execute("""
+                UPDATE teachers
+                SET full_name = ?, short_name = ?, code = ?, position = ?, position_ru = ?, position_kk = ?,
+                    degree = ?, degree_ru = ?, degree_kk = ?, rate = ?,
+                    target_credits_sem1 = ?, target_credits_sem2 = ?, target_credits_year = ?,
+                    competencies = ?, is_vacancy = ?
+                WHERE id = ?
+            """, (full_name, short_name, code, pos_ru, pos_ru, pos_kk, deg_ru, deg_ru, deg_kk,
+                  rate, target_sem1, target_sem2, target_year, competencies, is_vacancy, teacher_id))
+            tid = teacher_id
+        else:
+            cur = conn.execute("""
+                INSERT INTO teachers (
+                    full_name, short_name, code, position, position_ru, position_kk,
+                    degree, degree_ru, degree_kk, rate,
+                    target_credits_sem1, target_credits_sem2, target_credits_year,
+                    competencies, is_vacancy
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (full_name, short_name, code, pos_ru, pos_ru, pos_kk, deg_ru, deg_ru, deg_kk,
+                  rate, target_sem1, target_sem2, target_year, competencies, is_vacancy))
+            tid = cur.lastrowid
+
+        # Keep user accounts synced for real people; remove unlinked login if turned into vacancy
+        u_row = conn.execute("SELECT id, role FROM users WHERE teacher_id = ?", (tid,)).fetchone()
+        if not is_vacancy:
+            if u_row:
+                new_role = data.get('role') if data.get('role') in ('admin', 'teacher', 'viewer') else u_row['role']
+                conn.execute("UPDATE users SET full_name = ?, role = ? WHERE id = ?", (short_name, new_role, u_row['id']))
+            else:
+                conn.execute(
+                    "INSERT INTO users (full_name, role, teacher_id, invite_code) VALUES (?, ?, ?, ?)",
+                    (short_name, role, tid, new_invite_code()),
+                )
+        elif u_row and u_row['role'] != 'admin':
+            conn.execute("DELETE FROM users WHERE id = ? AND telegram_id IS NULL", (u_row['id'],))
+
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TEACHER_SAVE', ?)",
+                     (f"{actor}: {short_name} ({code})",))
+        conn.commit()
+        return tid
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def delete_teacher(teacher_id, actor):
+    from services.user_service import count_admins
+    conn = get_db()
+    try:
+        t = conn.execute("SELECT id, short_name FROM teachers WHERE id = ?", (teacher_id,)).fetchone()
+        if not t:
+            raise OpError('not_found')
+        admin_u = conn.execute("SELECT id FROM users WHERE teacher_id = ? AND role = 'admin'", (teacher_id,)).fetchone()
+        if admin_u and count_admins(conn) <= 1:
+            # Detach teacher_id from sole admin instead of deleting the admin account
+            conn.execute("UPDATE users SET teacher_id = NULL WHERE id = ?", (admin_u['id'],))
+        else:
+            conn.execute("DELETE FROM users WHERE teacher_id = ?", (teacher_id,))
+        conn.execute("DELETE FROM assignments WHERE teacher_id = ?", (teacher_id,))
+        conn.execute("DELETE FROM teachers WHERE id = ?", (teacher_id,))
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TEACHER_DEL', ?)",
+                     (f"{actor}: {t['short_name']}",))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def save_stream(data, actor, item_id=None):
+    disc_ru = (data.get('discipline_ru') or data.get('discipline') or '').strip()
+    if not disc_ru:
+        raise OpError('empty_name')
+    disc_kk = (data.get('discipline_kk') or '').strip() or disc_ru
+    semester = 2 if int(data.get('semester') or 1) == 2 else 1
+    credits = max(0.5, round(float(data.get('credits') or 5.0), 2))
+    groups = (data.get('groups') or '').strip() or 'ГР-21'
+    students = max(1, int(data.get('students') or 25))
+    has_lecture = 1 if data.get('with_lecture', True) else 2
+    level = int(data.get('level') or 0)
+
+    conn = get_db()
+    try:
+        if item_id:
+            cur_item = conn.execute("SELECT discipline_id FROM load_items WHERE id = ?", (item_id,)).fetchone()
+            if not cur_item:
+                raise OpError('not_found')
+            did = cur_item['discipline_id']
+            conn.execute("""
+                UPDATE disciplines
+                SET name = ?, name_ru = ?, name_kk = ?, semester = ?, degree_level = ?,
+                    credits = ?, hours = ?, has_lecture = ?
+                WHERE id = ?
+            """, (disc_ru, disc_ru, disc_kk, semester, level, credits, credits * HOURS_PER_CREDIT, has_lecture, did))
+            conn.execute("""
+                UPDATE load_items
+                SET groups = ?, student_count = ?, has_lecture = ?, degree_level = ?,
+                    credits = ?, academic_hours = ?
+                WHERE id = ?
+            """, (groups, students, has_lecture, level, credits, credits * HOURS_PER_CREDIT, item_id))
+            sid = item_id
+        else:
+            existing_d = conn.execute(
+                "SELECT id FROM disciplines WHERE LOWER(name_ru) = LOWER(?) AND semester = ? AND degree_level = ?",
+                (disc_ru, semester, level),
+            ).fetchone()
+            if existing_d:
+                did = existing_d['id']
+            else:
+                cur_d = conn.execute("""
+                    INSERT INTO disciplines (name, name_ru, name_kk, semester, degree_level, credits, hours, has_lecture)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, (disc_ru, disc_ru, disc_kk, semester, level, credits, credits * HOURS_PER_CREDIT, has_lecture))
+                did = cur_d.lastrowid
+            cur_li = conn.execute("""
+                INSERT INTO load_items (discipline_id, groups, student_count, has_lecture, degree_level, credits, academic_hours)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (did, groups, students, has_lecture, level, credits, credits * HOURS_PER_CREDIT))
+            sid = cur_li.lastrowid
+
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('STREAM_SAVE', ?)",
+                     (f"{actor}: {disc_ru} ({groups})",))
+        conn.commit()
+        return sid
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def delete_stream(item_id, actor):
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT id, discipline_id, groups FROM load_items WHERE id = ?", (item_id,)).fetchone()
+        if not row:
+            raise OpError('not_found')
+        did = row['discipline_id']
+        conn.execute("DELETE FROM assignments WHERE load_item_id = ?", (item_id,))
+        conn.execute("DELETE FROM load_items WHERE id = ?", (item_id,))
+        rem = conn.execute("SELECT COUNT(*) FROM load_items WHERE discipline_id = ?", (did,)).fetchone()[0]
+        if rem == 0:
+            conn.execute("DELETE FROM disciplines WHERE id = ?", (did,))
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('STREAM_DEL', ?)",
+                     (f"{actor}: item {item_id}",))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()

@@ -1,0 +1,267 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ t('nav_dashboard') }} — {{ t('dash_title') }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="fw-bold mb-1">{{ t('dash_title') }}</h3>
+        <p class="text-muted mb-0">{{ t('dash_subtitle') }}</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('assistant') }}" class="btn btn-warning shadow-sm">
+            <i class="bi bi-magic me-1"></i> {{ t('nav_assistant') }}
+        </a>
+        <a href="{{ url_for('distribution') }}" class="btn btn-primary shadow-sm">
+            <i class="bi bi-diagram-3 me-1"></i> {{ t('nav_distribution') }}
+        </a>
+    </div>
+</div>
+
+<!-- KPI Cards Row -->
+<div class="row g-3 mb-4">
+    <!-- Teachers Stat -->
+    <div class="col-xl-3 col-md-6">
+        <div class="card card-stat p-3">
+            <div class="d-flex align-items-center justify-content-between">
+                <div>
+                    <span class="text-muted small fw-semibold text-uppercase">{{ t('total_teachers') }}</span>
+                    <h3 class="fw-bold mt-1 mb-0">{{ summary.total_teachers }}</h3>
+                    <small class="text-success fw-medium">{{ t('teachers_sub') }}</small>
+                </div>
+                <div class="icon-box bg-primary-subtle text-primary">
+                    <i class="bi bi-people-fill"></i>
+                </div>
+            </div>
+            <div class="mt-3 pt-2 border-top d-flex justify-content-between small text-muted">
+                <span>{{ t('total_disciplines_cnt') }} <strong>{{ summary.total_disciplines }}</strong></span>
+                <a href="{{ url_for('teachers') }}" class="text-decoration-none">{{ t('list_link') }} &rarr;</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Curriculum Credits -->
+    <div class="col-xl-3 col-md-6">
+        <div class="card card-stat p-3">
+            <div class="d-flex align-items-center justify-content-between">
+                <div>
+                    <span class="text-muted small fw-semibold text-uppercase">{{ t('total_plan') }}</span>
+                    <h3 class="fw-bold mt-1 mb-0">{{ summary.total_curriculum_credits|num }} <small class="fs-6 text-muted">{{ t('credits_unit') }}</small></h3>
+                    <small class="text-muted">{{ summary.total_curriculum_hours|num }} {{ t('acad_hours') }}</small>
+                </div>
+                <div class="icon-box bg-info-subtle text-info">
+                    <i class="bi bi-book-half"></i>
+                </div>
+            </div>
+            <div class="mt-3 pt-2 border-top d-flex justify-content-between small text-muted">
+                <span>{{ t('streams_cnt') }} <strong>{{ summary.total_load_items }}</strong></span>
+                <a href="{{ url_for('disciplines') }}" class="text-decoration-none">{{ t('catalog_link') }} &rarr;</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Assigned Credits & Progress -->
+    <div class="col-xl-3 col-md-6">
+        <div class="card card-stat p-3">
+            <div class="d-flex align-items-center justify-content-between">
+                <div>
+                    <span class="text-muted small fw-semibold text-uppercase">{{ t('assigned_load') }}</span>
+                    <h3 class="fw-bold mt-1 mb-0">{{ summary.total_assigned_credits|num }} <small class="fs-6 text-muted">{{ t('credits_unit') }}</small></h3>
+                    <small class="text-success fw-semibold">{{ summary.progress }}% {{ t('assigned_percent') }}</small>
+                </div>
+                <div class="icon-box bg-success-subtle text-success">
+                    <i class="bi bi-check2-circle"></i>
+                </div>
+            </div>
+            <div class="mt-3 pt-2 border-top">
+                <div class="progress progress-thin">
+                    <div class="progress-bar bg-success" style="width: {{ summary.progress }}%"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Balance Status -->
+    <div class="col-xl-3 col-md-6">
+        <div class="card card-stat p-3">
+            <div class="d-flex align-items-center justify-content-between">
+                <div>
+                    <span class="text-muted small fw-semibold text-uppercase">{{ t('workload_balance') }}</span>
+                    <div class="d-flex gap-2 mt-1">
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" title="{{ t('overload_filter') }}">
+                            <i class="bi bi-arrow-up-circle me-1"></i>{{ summary.overloaded }}
+                        </span>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle" title="{{ t('normal_filter') }}">
+                            <i class="bi bi-check-circle me-1"></i>{{ summary.normal }}
+                        </span>
+                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle" title="{{ t('underload_filter') }}">
+                            <i class="bi bi-arrow-down-circle me-1"></i>{{ summary.underloaded }}
+                        </span>
+                    </div>
+                    <small class="text-muted mt-1 d-block">{{ t('balance_legend') }}</small>
+                </div>
+                <div class="icon-box bg-warning-subtle text-warning">
+                    <i class="bi bi-sliders"></i>
+                </div>
+            </div>
+            <div class="mt-3 pt-2 border-top d-flex justify-content-between small text-muted">
+                <span>{{ t('analysis_link') }}</span>
+                <a href="{{ url_for('analytics') }}" class="text-decoration-none">{{ t('analysis_link') }} &rarr;</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts and Details Row -->
+<div class="row g-3 mb-4">
+    <!-- Semester and Degree Breakdown Chart -->
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm rounded-3 p-3 h-100 bg-white">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0">{{ t('semesters_breakdown') }}</h5>
+                <span class="badge bg-light text-muted">{{ t('academic_year_tag') }}</span>
+            </div>
+            <div class="row text-center my-auto">
+                <div class="col-6 border-end">
+                    <p class="text-muted small mb-1">{{ t('sem1_load') }}</p>
+                    <h4 class="fw-bold text-primary mb-0">{{ summary.sem1_credits|num }} {{ t('credits_unit') }}</h4>
+                    <span class="text-muted small">{{ (summary.sem1_credits * 30)|num }} {{ t('acad_hours_short') }}</span>
+                </div>
+                <div class="col-6">
+                    <p class="text-muted small mb-1">{{ t('sem2_load') }}</p>
+                    <h4 class="fw-bold text-primary mb-0">{{ summary.sem2_credits|num }} {{ t('credits_unit') }}</h4>
+                    <span class="text-muted small">{{ (summary.sem2_credits * 30)|num }} {{ t('acad_hours_short') }}</span>
+                </div>
+            </div>
+            <hr class="my-3">
+            <div class="row text-center">
+                <div class="col-6 border-end">
+                    <p class="text-muted small mb-1">{{ t('bachelor') }}</p>
+                    <h5 class="fw-bold text-success mb-0">{{ summary.bachelor_credits|num }} {{ t('credits_unit') }}</h5>
+                </div>
+                <div class="col-6">
+                    <p class="text-muted small mb-1">{{ t('master') }}</p>
+                    <h5 class="fw-bold text-info mb-0">{{ summary.master_credits|num }} {{ t('credits_unit') }}</h5>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Actions & Assistant Callout -->
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm rounded-3 p-4 h-100 bg-white d-flex flex-column justify-content-between">
+            <div>
+                <div class="d-flex align-items-center mb-3">
+                    <div class="p-2 bg-warning-subtle text-warning rounded-3 me-3 fs-3">
+                        <i class="bi bi-robot"></i>
+                    </div>
+                    <div>
+                        <h5 class="fw-bold mb-1">{{ t('assistant_ready_title') }}</h5>
+                        <p class="text-muted small mb-0">{{ t('assistant_ready_desc') }}</p>
+                    </div>
+                </div>
+                <p class="small text-muted">
+                    {{ t('assistant_callout_p', under=summary.underloaded, over=summary.overloaded) }}
+                </p>
+            </div>
+            <div class="d-flex gap-2 mt-3">
+                <a href="{{ url_for('assistant') }}" class="btn btn-warning flex-grow-1">
+                    <i class="bi bi-lightning-charge-fill me-1"></i> {{ t('open_recommendations') }}
+                </a>
+                <a href="{{ url_for('report_form3') }}" class="btn btn-outline-secondary">
+                    <i class="bi bi-printer me-1"></i> {{ t('open_form3') }}
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Tables Row: Top Loaded & Underloaded -->
+<div class="row g-3">
+    <!-- Top Loaded -->
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm rounded-3 bg-white h-100">
+            <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                <h6 class="fw-bold mb-0 text-danger"><i class="bi bi-fire me-2"></i>{{ t('top_loaded_title') }}</h6>
+                <a href="{{ url_for('teachers') }}" class="small text-decoration-none">{{ t('view_all') }}</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light small">
+                        <tr>
+                            <th>{{ t('teacher') }}</th>
+                            <th>{{ t('rate') }}</th>
+                            <th>{{ t('assigned') }}</th>
+                            <th>{{ t('norm') }}</th>
+                            <th>{{ t('status') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for teacher in top_loaded %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('teacher_detail', id=teacher.id) }}" class="fw-semibold text-decoration-none text-dark">
+                                    {{ teacher.short_name }}
+                                </a>
+                                <span class="badge bg-light text-secondary ms-1">{{ teacher.code }}</span>
+                            </td>
+                            <td>{{ teacher.rate }}</td>
+                            <td class="fw-bold">{{ teacher.actual_year|num }} {{ t('credits_unit') }}</td>
+                            <td class="text-muted">{{ teacher.target_credits_year|num }}</td>
+                            <td>
+                                <span class="badge bg-{{ teacher.badge_class }}-subtle text-{{ teacher.badge_class }} border border-{{ teacher.badge_class }}-subtle">
+                                    {{ teacher.percent }}%
+                                </span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Underloaded -->
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm rounded-3 bg-white h-100">
+            <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                <h6 class="fw-bold mb-0 text-warning"><i class="bi bi-hourglass-split me-2"></i>{{ t('underloaded_title') }}</h6>
+                <a href="{{ url_for('teachers') }}?status=underload" class="small text-decoration-none">{{ t('view_all') }}</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light small">
+                        <tr>
+                            <th>{{ t('teacher') }}</th>
+                            <th>{{ t('rate') }}</th>
+                            <th>{{ t('assigned') }}</th>
+                            <th>{{ t('deficit') }}</th>
+                            <th>{{ t('status') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for teacher in underloaded_list %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('teacher_detail', id=teacher.id) }}" class="fw-semibold text-decoration-none text-dark">
+                                    {{ teacher.short_name }}
+                                </a>
+                                <span class="badge bg-light text-secondary ms-1">{{ teacher.code }}</span>
+                            </td>
+                            <td>{{ teacher.rate }}</td>
+                            <td class="fw-bold">{{ teacher.actual_year|num }} {{ t('credits_unit') }}</td>
+                            <td class="text-danger fw-semibold">{{ teacher.delta|num }} {{ t('credits_unit') }}</td>
+                            <td>
+                                <span class="badge bg-warning-subtle text-warning border border-warning-subtle">
+                                    {{ teacher.percent }}%
+                                </span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

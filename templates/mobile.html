@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="{{ current_lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <title>UniLoad</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="stylesheet" href="/static/css/tma.css?v={{ asset_v }}">
+</head>
+<body>
+    <div class="app-scroll" id="appScroll">
+        <header class="topbar" id="appTopbar" style="display:none;">
+            <div class="toolbar" id="topToolbar">
+                <div class="search-wrap">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+                    </svg>
+                    <input type="search" id="searchInput" class="search-field" enterkeyhint="search" autocomplete="off">
+                    <button type="button" id="searchClear" class="search-clear" aria-label="Clear">✕</button>
+                </div>
+                <div class="chips" id="filterChips"></div>
+            </div>
+        </header>
+
+        <main class="screen" id="mainScreen">
+            <div class="empty-state">…</div>
+        </main>
+    </div>
+
+    <div class="bulk-bar" id="bulkActionBar"></div>
+    <nav class="tabbar" id="bottomTabBar" style="display:none;"></nav>
+
+    <div class="backdrop" id="sheetBackdrop"></div>
+    <section class="sheet" id="bottomSheet" role="dialog" aria-modal="true">
+        <div class="sheet-handle-area" id="sheetHandle">
+            <div class="sheet-grabber"></div>
+        </div>
+        <div class="sheet-scroll" id="sheetBody"></div>
+    </section>
+
+    <!-- Clean In-App A4 Paper Preview (no Safari jump, no extra headers) -->
+    <section class="a4-modal" id="a4Modal" aria-hidden="true">
+        <div class="a4-viewport" id="a4Viewport">
+            <div id="a4Stage"></div>
+        </div>
+        <div class="a4-bar">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="close-a4" id="a4CloseBtn">Закрыть</button>
+            <button type="button" class="btn btn-primary btn-sm" data-action="download-a4-pdf" id="a4PdfBtn">Скачать PDF</button>
+        </div>
+    </section>
+
+    <div class="toast-pill" id="toastPill" role="status"></div>
+
+    <script src="/static/js/tma.js?v={{ asset_v }}"></script>
+</body>
+</html>

@@ -1,0 +1,160 @@
+{% if not embed %}<!DOCTYPE html>
+<html lang="{{ current_lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{ t('form3_title') }} — {{ t('app_name') }}</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: #e5e7eb;
+            color: #000;
+            min-height: 100vh;
+            padding: 16px 10px 72px;
+        }
+        .float-actions {
+            position: fixed;
+            right: 14px;
+            bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+            z-index: 40;
+            display: inline-flex;
+            gap: 6px;
+            background: rgba(24, 24, 27, 0.88);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            padding: 6px;
+            border-radius: 999px;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.22);
+            font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        }
+        .float-actions a {
+            color: #fff;
+            text-decoration: none;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 6px 12px;
+            border-radius: 999px;
+        }
+        .float-actions a.dl { background: #2563eb; }
+        .float-actions a.csv { background: #16a34a; }
+        .float-actions a.on { background: rgba(255,255,255,0.2); }
+        #paperStage { overflow: hidden; }
+        @media print {
+            @page { size: A4 landscape; margin: 8mm; }
+            body { background: #fff !important; padding: 0 !important; }
+            .float-actions { display: none !important; }
+            #paperStage { height: auto !important; overflow: visible !important; }
+            .a4-paper { width: 100% !important; box-shadow: none !important; padding: 0 !important; transform: none !important; }
+        }
+    </style>
+</head>
+<body>
+<div id="paperStage">
+{% endif %}
+<div class="a4-paper" id="paperSheet" style="width:1060px;margin:0 auto;background:#fff;color:#000;font-family:'Times New Roman',Times,serif;padding:26px 28px;box-shadow:0 2px 16px rgba(0,0,0,0.10);transform-origin:top left;">
+    <style>
+        .a4-paper table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:8.6pt; font-variant-numeric:tabular-nums; }
+        .a4-paper th, .a4-paper td { border:1px solid #000; padding:3.5px 4px; text-align:center; vertical-align:middle; word-wrap:break-word; overflow-wrap:break-word; }
+        .a4-paper thead th { background:#f3f4f6; font-weight:700; line-height:1.15; }
+        .a4-paper td.left { text-align:left; }
+    </style>
+    <div style="display:flex;justify-content:space-between;font-size:11pt;font-weight:700;margin-bottom:8px;">
+        <div>{{ t('form3_official_header') }}</div>
+        <div>{{ t('form3_title') }}</div>
+    </div>
+    <div style="text-align:center;margin-bottom:14px;">
+        <div style="font-size:12pt;font-weight:700;text-transform:uppercase;line-height:1.3;">{{ t('form3_official_title') }}</div>
+        <div style="font-size:9.5pt;color:#444;margin-top:2px;">{{ t('form3_official_sub') }}</div>
+    </div>
+
+    <table>
+        <colgroup>
+            <col style="width:3%"><col style="width:15%"><col style="width:5.5%"><col style="width:14.5%"><col style="width:4.5%">
+            <col style="width:5.5%"><col style="width:5.5%"><col style="width:5.5%"><col style="width:6%">
+            <col style="width:5.5%"><col style="width:5.5%"><col style="width:6%">
+            <col style="width:6%"><col style="width:6.5%"><col style="width:5.5%">
+        </colgroup>
+        <thead>
+            <tr>
+                <th rowspan="2">№</th>
+                <th rowspan="2">{{ t('fio') }}</th>
+                <th rowspan="2">{{ t('code') }}</th>
+                <th rowspan="2">{{ t('position') }}</th>
+                <th rowspan="2">{{ t('rate') }}</th>
+                <th rowspan="2">{{ t('plan_cred') }}</th>
+                <th colspan="3">{{ t('sem1_autumn') }}</th>
+                <th colspan="3">{{ t('sem2_spring') }}</th>
+                <th rowspan="2">{{ t('total_year_cred') }}</th>
+                <th rowspan="2">{{ t('acad_hours') }}</th>
+                <th rowspan="2">{{ t('deviation') }}</th>
+            </tr>
+            <tr>
+                <th>Бак.</th><th>Маг.</th><th>{{ t('view_all') }}</th>
+                <th>Бак.</th><th>Маг.</th><th>{{ t('view_all') }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in form3.rows %}
+            <tr>
+                <td>{{ r.num }}</td>
+                <td class="left" style="font-weight:700;">{{ r.short_name }}</td>
+                <td>{{ r.code }}</td>
+                <td class="left">{{ r.position }}</td>
+                <td>{{ r.rate }}</td>
+                <td>{{ r.target|num }}</td>
+                <td>{{ r.sem1_bach|num }}</td>
+                <td>{{ r.sem1_mast|num }}</td>
+                <td style="background:#f8fafc;font-weight:700;">{{ r.sem1_total|num }}</td>
+                <td>{{ r.sem2_bach|num }}</td>
+                <td>{{ r.sem2_mast|num }}</td>
+                <td style="background:#f8fafc;font-weight:700;">{{ r.sem2_total|num }}</td>
+                <td style="font-weight:700;">{{ r.year_total|num }}</td>
+                <td>{{ r.year_hours|num }}</td>
+                <td style="font-weight:700;color:{% if r.delta > 0 %}#b91c1c{% elif r.delta < 0 %}#b45309{% else %}#15803d{% endif %};">
+                    {{ '+' if r.delta > 0 else '' }}{{ r.delta|num }}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr style="font-weight:700;background:#f3f4f6;">
+                <td colspan="5" style="text-align:right;">{{ t('total_all') }}</td>
+                <td>—</td>
+                <td>{{ form3.tot_sem1_bach|num }}</td>
+                <td>{{ form3.tot_sem1_mast|num }}</td>
+                <td>{{ form3.tot_sem1|num }}</td>
+                <td>{{ form3.tot_sem2_bach|num }}</td>
+                <td>{{ form3.tot_sem2_mast|num }}</td>
+                <td>{{ form3.tot_sem2|num }}</td>
+                <td style="background:#ecfdf5;">{{ form3.tot_year|num }}</td>
+                <td style="background:#ecfdf5;">{{ form3.tot_hours|num }}</td>
+                <td>—</td>
+            </tr>
+        </tfoot>
+    </table>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:24px;font-size:9.5pt;line-height:1.45;">
+        <div>{{ t('head_signature') }}<br>«___» ____________ 2022 ж. / г.</div>
+        <div style="text-align:center;">{{ t('director_signature') }}<br>«___» ____________ 2022 ж. / г.</div>
+        <div style="text-align:right;">{{ t('methodist_signature') }}<br>«___» ____________ 2022 ж. / г.</div>
+    </div>
+</div>
+{% if not embed %}
+</div>
+<div class="float-actions">
+    <a href="{{ url_for('set_lang', lang='ru', next=request.path) }}" class="{{ 'on' if current_lang == 'ru' else '' }}">RU</a>
+    <a href="{{ url_for('set_lang', lang='kk', next=request.path) }}" class="{{ 'on' if current_lang == 'kk' else '' }}">KZ</a>
+    <a href="{{ url_for('export_form3_csv') }}" class="csv">CSV</a>
+    <a href="{{ url_for('report_form3_pdf') }}" class="dl">Скачать PDF</a>
+</div>
+<script>
+    function fit() {
+        const st = document.getElementById('paperStage'), sh = document.getElementById('paperSheet');
+        const sc = Math.min(1, (st.clientWidth) / 1060);
+        sh.style.transform = sc < 1 ? `scale(${sc})` : '';
+        st.style.height = sc < 1 ? `${Math.ceil(sh.offsetHeight * sc)}px` : '';
+    }
+    addEventListener('resize', fit); fit();
+</script>
+</body>
+</html>{% endif %}

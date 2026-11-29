@@ -1,0 +1,2600 @@
+/* UniLoad TMA — Clean Minimalist Mobile Client */
+(() => {
+    'use strict';
+
+    const tg = window.Telegram?.WebApp;
+    const INIT_DATA = tg?.initData || '';
+    const START_PARAM = tg?.initDataUnsafe?.start_param
+        || new URLSearchParams(location.search).get('tgWebAppStartParam')
+        || '';
+
+    function syncTheme() {
+        const dark = tg?.colorScheme ? tg.colorScheme === 'dark'
+            : window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        try {
+            tg?.setHeaderColor?.('secondary_bg_color');
+            tg?.setBackgroundColor?.('secondary_bg_color');
+            tg?.setBottomBarColor?.('secondary_bg_color');
+        } catch (_) {}
+    }
+    if (tg) {
+        tg.ready();
+        tg.expand();
+        tg.disableVerticalSwipes?.();
+        tg.onEvent?.('themeChanged', syncTheme);
+    }
+    syncTheme();
+
+    const haptic = {
+        tap: (s = 'light') => { try { tg?.HapticFeedback?.impactOccurred(s); } catch (_) {} },
+        select: () => { try { tg?.HapticFeedback?.selectionChanged(); } catch (_) {} },
+        ok: () => { try { tg?.HapticFeedback?.notificationOccurred('success'); } catch (_) {} },
+        err: () => { try { tg?.HapticFeedback?.notificationOccurred('error'); } catch (_) {} },
+    };
+
+    const DICT = {
+        ru: {
+            role_admin: 'Заведующий',
+            role_admin_full: 'Заведующий кафедрой',
+            role_teacher: 'Преподаватель',
+            role_teacher_full: 'Преподаватель',
+            role_viewer: 'Методист',
+            role_viewer_full: 'Методист УМО',
+            tab_streams: 'Потоки',
+            tab_teachers: 'Преподаватели',
+            tab_balance: 'Баланс',
+            tab_hub: 'Профиль',
+            tab_reports: 'Профиль',
+            search_streams: 'Предмет, группа, фамилия…',
+            search_teachers: 'ФИО, должность, компетенции…',
+            f_all: 'Все',
+            f_free: 'Свободные',
+            f_assigned: 'Распределены',
+            f_sem1_full: '1 семестр',
+            f_sem2_full: '2 семестр',
+            f_split_full: 'Несколько лекторов (Сплит)',
+            f_vac: 'Вакансии',
+            f_split: 'Сплит',
+            f_sem1: '1 сем',
+            f_sem2: '2 сем',
+            f_lec: 'Лекции',
+            f_mag: 'Магистратура',
+            tf_all: 'Все',
+            tf_staff: 'Штат',
+            tf_vac_dept: 'Вакансии кафедры',
+            tf_imbalance: 'Перегруз/Недогруз',
+            tf_over: 'Перегруз',
+            tf_under: 'Недогруз',
+            tf_norm: 'В норме',
+            tf_vac: 'Вакансии',
+            streams_found: 'Потоков',
+            teachers_found: 'Всего',
+            add_stream: '+ Поток',
+            add_teacher: '+ Добавить',
+            add_user: '+ Доступ',
+            dept_settings_btn: 'Параметры кафедры',
+            bulk_enter: 'Выбрать',
+            bulk_cancel: 'Готово',
+            bulk_select_vis: 'Все в списке',
+            bulk_assign_btn: 'Назначить',
+            lec_badge: 'Лек + Пр',
+            lab_badge: 'Лаб / Пр',
+            mag_badge: 'Маг',
+            vac_badge: 'Вакансия',
+            pool_badge: 'Фонд кафедры',
+            cr: 'кред',
+            hr: 'ч',
+            sem: 'сем',
+            rate_short: 'ст.',
+            unassigned: 'Не назначено',
+            free_rem: 'свободно',
+            more_teachers: 'ещё',
+            nothing_found: 'Ничего не найдено',
+            mode_quick: 'Быстро',
+            mode_split: 'По долям',
+            current_alloc: 'Назначены',
+            clear_all: 'Снять всё',
+            replace_who: 'Заменить долю:',
+            in_stream: '✓ В потоке',
+            add_to_stream: '+ Добавить',
+            replace_btn: 'Заменить',
+            tap_to_replace_hint: 'Нажмите «+ Добавить» у нескольких преподавателей — кредиты разделятся автоматически. Чтобы заменить кого-то одного, нажмите на его плашку выше.',
+            top3_title: 'Рекомендации',
+            all_teachers: 'Штатные преподаватели',
+            vac_section_title: 'Вакантные ставки и фонд кафедры',
+            assign_vac_btn: 'На вакансию',
+            assign_1tap: 'Назначить',
+            r_profile: 'Профиль',
+            r_senior: 'Степень',
+            r_free: 'Свободно',
+            r_overload: 'Перегруз',
+            r_sem_ok: 'сем ок',
+            r_sem_busy: 'сем плотный',
+            split_bar: 'Распределено',
+            split_of: 'из',
+            split_preset_2: '50 / 50',
+            split_preset_3: 'На 3',
+            split_fill: 'Остаток',
+            split_add: '+ Добавить преподавателя',
+            split_save: 'Сохранить',
+            edit_btn: 'Изменить',
+            delete_btn: 'Удалить',
+            confirm_del_btn: 'Подтвердить удаление',
+            save_btn: 'Сохранить',
+            close_btn: 'Закрыть',
+            dl_pdf_btn: 'Скачать PDF',
+            hire_on_vac_btn: 'Принять сотрудника на вакансию',
+            t_form_new: 'Новый преподаватель',
+            t_form_edit: 'Профиль преподавателя',
+            t_form_hire: 'Прием на вакансию',
+            t_type_staff: 'Сотрудник',
+            t_type_vac: 'Вакансия',
+            t_vac_hint: 'Резервная ставка под будущего сотрудника. При приеме человека все назначенные потоки перейдут ему автоматически.',
+            lbl_fio: 'ФИО',
+            ph_fio: 'Ахметов Серик Канатович',
+            lbl_vac_name: 'Название вакансии',
+            ph_vac_name: 'Вакансия (Сети / Python)',
+            lbl_pos: 'Должность',
+            lbl_deg: 'Степень',
+            lbl_rate: 'Ставка',
+            lbl_target: 'Норма в год (кред)',
+            lbl_comp: 'Компетенции',
+            ph_comp: 'Базы данных, Сети, Python…',
+            lbl_role: 'Роль',
+            s_form_new: 'Новый поток',
+            s_form_edit: 'Параметры потока',
+            lbl_disc_ru: 'Дисциплина (РУС)',
+            lbl_disc_kk: 'Пән атауы (ҚАЗ)',
+            lbl_groups: 'Группы',
+            lbl_students: 'Студентов',
+            lbl_credits: 'Кредиты',
+            lbl_sem: 'Семестр',
+            lbl_kind: 'Занятия',
+            lbl_level: 'Уровень',
+            lvl_bach: 'Бакалавриат',
+            lvl_mag: 'Магистратура',
+            dept_title: 'Параметры кафедры',
+            lbl_dept_ru: 'Название (РУС)',
+            lbl_dept_kk: 'Атауы (ҚАЗ)',
+            lbl_acad_year: 'Учебный год',
+            lbl_base_norm: 'Норма на 1.0 ставку',
+            u_form_new: 'Новый доступ',
+            lbl_link_teacher: 'Карточка ППС',
+            link_teacher_auto: 'Создать новую карточку ППС',
+            teacher_no_streams: 'Нагрузка пока не назначена — заведующий ещё не распределил вам дисциплины.',
+            bal_total: 'План кред',
+            bal_over: 'Перегруз',
+            bal_under: 'Недогруз',
+            bal_apply_all: 'Применить все',
+            bal_transfer: 'Передать',
+            bal_empty: 'Перегрузок и свободных потоков нет',
+            hub_inbox: 'Заявки',
+            hub_reports: 'Документы',
+            hub_access: 'Доступ',
+            open_f3_a4: 'Форма №3 (лист А4)',
+            open_f2_a4: 'Форма №2 (лист А4)',
+            exp_gsheets: 'Таблица Google Sheets (CSV)',
+            copy_invite: 'Копировать ссылку',
+            copied: 'Ссылка скопирована',
+            share_tg: 'Пригласить',
+            linked_lbl: 'Подключен',
+            not_linked_lbl: 'Не входил',
+            unlink_btn: 'Отвязать',
+            inbox_empty: 'Заявок от преподавателей пока нет',
+            inbox_hint: 'Сюда поступают подтверждения нагрузки и комментарии от преподавателей из их личного кабинета.',
+            lang_lbl: 'Язык интерфейса',
+            dept_lbl: 'Кафедра и норма',
+            req_approve: 'Принять',
+            req_reject: 'Отклонить',
+            status_approved: 'Подтверждено',
+            status_pending: 'Ожидает',
+            status_rejected: 'Отклонено',
+            my_load_lbl: 'Моя нагрузка',
+            my_norm: 'Норма',
+            my_confirm_btn: 'Подтвердить нагрузку',
+            my_confirmed: 'Нагрузка подтверждена',
+            my_note_btn: 'Написать заведующему',
+            my_note_ph: 'Комментарий или пожелание…',
+            my_send: 'Отправить',
+            my_courses: 'Потоки',
+            my_requests: 'Обращения',
+            unlinked_title: 'Вход по приглашению',
+            unlinked_desc: 'Вставьте персональную ссылку или код от заведующего кафедрой:',
+            invite_ph: 'inv_…',
+            invite_btn: 'Войти',
+            claim_admin_btn: 'Войти как Заведующий',
+            dev_title: 'Выбор профиля (браузер)',
+            dev_desc: 'В Telegram профиль определяется автоматически.',
+            saved: 'Сохранено',
+            deleted: 'Удалено',
+            undone: 'Отменено',
+            undo: 'Отменить',
+            err_over: 'Сумма долей больше кредитов потока',
+            err_last_admin: 'Нельзя снять права с единственного заведующего',
+            err_generic: 'Проверьте заполнение полей',
+        },
+        kk: {
+            role_admin: 'Меңгеруші',
+            role_admin_full: 'Кафедра меңгерушісі',
+            role_teacher: 'Оқытушы',
+            role_teacher_full: 'Оқытушы',
+            role_viewer: 'Әдіскер',
+            role_viewer_full: 'ОӘБ әдіскері',
+            tab_streams: 'Ағындар',
+            tab_teachers: 'Оқытушылар',
+            tab_balance: 'Теңгерім',
+            tab_hub: 'Профиль',
+            tab_reports: 'Профиль',
+            search_streams: 'Пән, топ, тегі…',
+            search_teachers: 'Аты-жөні, лауазымы, құзыреті…',
+            f_all: 'Барлығы',
+            f_free: 'Бос',
+            f_assigned: 'Бөлінген',
+            f_sem1_full: '1 семестр',
+            f_sem2_full: '2 семестр',
+            f_split_full: 'Бірнеше оқытушы (Сплит)',
+            f_vac: 'Бос орын',
+            f_split: 'Бөлінген',
+            f_sem1: '1 сем',
+            f_sem2: '2 сем',
+            f_lec: 'Дәрістер',
+            f_mag: 'Магистратура',
+            tf_all: 'Барлығы',
+            tf_staff: 'Штат',
+            tf_vac_dept: 'Кафедра бос орындары',
+            tf_imbalance: 'Артық/Кем жүктеме',
+            tf_over: 'Артық',
+            tf_under: 'Кем',
+            tf_norm: 'Қалыпты',
+            tf_vac: 'Бос орындар',
+            streams_found: 'Ағындар',
+            teachers_found: 'Барлығы',
+            add_stream: '+ Ағын',
+            add_teacher: '+ Қосу',
+            add_user: '+ Рұқсат',
+            dept_settings_btn: 'Кафедра баптаулары',
+            bulk_enter: 'Таңдау',
+            bulk_cancel: 'Дайын',
+            bulk_select_vis: 'Тізімдегі бәрі',
+            bulk_assign_btn: 'Бекіту',
+            lec_badge: 'Дәріс + Тәж',
+            lab_badge: 'Зерт / Тәж',
+            mag_badge: 'Маг',
+            vac_badge: 'Бос орын',
+            pool_badge: 'Кафедра қоры',
+            cr: 'кред',
+            hr: 'сағ',
+            sem: 'сем',
+            rate_short: 'ст.',
+            unassigned: 'Бекітілмеген',
+            free_rem: 'бос',
+            more_teachers: 'тағы',
+            nothing_found: 'Ештеңе табылмады',
+            mode_quick: 'Жылдам',
+            mode_split: 'Үлеспен',
+            current_alloc: 'Бекітілген',
+            clear_all: 'Бәрін босату',
+            replace_who: 'Ауыстырылатын үлес:',
+            in_stream: '✓ Ағында',
+            add_to_stream: '+ Қосу',
+            replace_btn: 'Ауыстыру',
+            tap_to_replace_hint: 'Бірнеше оқытушыны қосу үшін «+ Қосу» басыңыз — кредиттер автоматты бөлінеді. Біреуін ауыстыру үшін жоғарыдағы атын басыңыз.',
+            top3_title: 'Ұсыныстар',
+            all_teachers: 'Штаттық оқытушылар',
+            vac_section_title: 'Бос орындар мен кафедра қоры',
+            assign_vac_btn: 'Бос орынға',
+            assign_1tap: 'Бекіту',
+            r_profile: 'Бейіні сай',
+            r_senior: 'Дәреже',
+            r_free: 'Бос қор',
+            r_overload: 'Артық',
+            r_sem_ok: 'сем сай',
+            r_sem_busy: 'сем тығыз',
+            split_bar: 'Бөлінгені',
+            split_of: '/',
+            split_preset_2: '50 / 50',
+            split_preset_3: '3-ке',
+            split_fill: 'Қалдық',
+            split_add: '+ Оқытушы қосу',
+            split_save: 'Сақтау',
+            edit_btn: 'Өзгерту',
+            delete_btn: 'Өшіру',
+            confirm_del_btn: 'Өшіруді растау',
+            save_btn: 'Сақтау',
+            close_btn: 'Жабу',
+            dl_pdf_btn: 'PDF жүктеу',
+            hire_on_vac_btn: 'Бос орынға қызметкер қабылдау',
+            t_form_new: 'Жаңа оқытушы',
+            t_form_edit: 'Оқытушы профилі',
+            t_form_hire: 'Бос орынға қабылдау',
+            t_type_staff: 'Қызметкер',
+            t_type_vac: 'Бос орын',
+            t_vac_hint: 'Болашақ маманға арналған резервтік ставка. Қызметкер қабылданғанда барлық ағындар соған өтеді.',
+            lbl_fio: 'Аты-жөні',
+            ph_fio: 'Ахметов Серік Қанатұлы',
+            lbl_vac_name: 'Бос орын атауы',
+            ph_vac_name: 'Бос орын (Желілер / Python)',
+            lbl_pos: 'Лауазымы',
+            lbl_deg: 'Дәрежесі',
+            lbl_rate: 'Ставка',
+            lbl_target: 'Жылдық норма (кред)',
+            lbl_comp: 'Құзыреттер',
+            ph_comp: 'Деректер қоры, Желілер, Python…',
+            lbl_role: 'Рөлі',
+            s_form_new: 'Жаңа ағын',
+            s_form_edit: 'Ағын параметрлері',
+            lbl_disc_ru: 'Пән (ОРЫС)',
+            lbl_disc_kk: 'Пән (ҚАЗ)',
+            lbl_groups: 'Топтар',
+            lbl_students: 'Студент саны',
+            lbl_credits: 'Кредит',
+            lbl_sem: 'Семестр',
+            lbl_kind: 'Сабақ түрі',
+            lbl_level: 'Деңгей',
+            lvl_bach: 'Бакалавриат',
+            lvl_mag: 'Магистратура',
+            dept_title: 'Кафедра баптаулары',
+            lbl_dept_ru: 'Атауы (ОРЫС)',
+            lbl_dept_kk: 'Атауы (ҚАЗ)',
+            lbl_acad_year: 'Оқу жылы',
+            lbl_base_norm: '1.0 ставка нормасы',
+            u_form_new: 'Жаңа рұқсат',
+            lbl_link_teacher: 'ПОҚ карточкасы',
+            link_teacher_auto: 'Жаңа ПОҚ карточкасын жасау',
+            teacher_no_streams: 'Жүктеме әлі тағайындалмаған — меңгеруші пәндерді әлі бөлген жоқ.',
+            bal_total: 'Жоспар кред',
+            bal_over: 'Артық',
+            bal_under: 'Кем',
+            bal_apply_all: 'Бәрін қолдану',
+            bal_transfer: 'Аудару',
+            bal_empty: 'Артық жүктеме мен бос ағындар жоқ',
+            hub_inbox: 'Өтініштер',
+            hub_reports: 'Құжаттар',
+            hub_access: 'Рұқсат',
+            open_f3_a4: '№3 Форма (А4 парағы)',
+            open_f2_a4: '№2 Форма (А4 парағы)',
+            exp_gsheets: 'Google Sheets кестесі (CSV)',
+            copy_invite: 'Сілтемені көшіру',
+            copied: 'Сілтеме көшірілді',
+            share_tg: 'Шақыру',
+            linked_lbl: 'Қосылған',
+            not_linked_lbl: 'Кірмеген',
+            unlink_btn: 'Ажырату',
+            inbox_empty: 'Оқытушылардан өтініштер әлі жоқ',
+            inbox_hint: 'Мұнда оқытушылардың жеке кабинетінен жүктемені растау мен пікірлер түседі.',
+            lang_lbl: 'Интерфейс тілі',
+            dept_lbl: 'Кафедра және норма',
+            req_approve: 'Қабылдау',
+            req_reject: 'Қайтару',
+            status_approved: 'Расталды',
+            status_pending: 'Күтілуде',
+            status_rejected: 'Қабылданбады',
+            my_load_lbl: 'Менің жүктемем',
+            my_norm: 'Норма',
+            my_confirm_btn: 'Жүктемені растау',
+            my_confirmed: 'Жүктеме расталды',
+            my_note_btn: 'Меңгерушіге жазу',
+            my_note_ph: 'Ұсыныс немесе пікір…',
+            my_send: 'Жіберу',
+            my_courses: 'Ағындар',
+            my_requests: 'Өтініштер',
+            unlinked_title: 'Шақыру бойынша кіру',
+            unlinked_desc: 'Кафедра меңгерушісі берген сілтемені немесе кодты енгізіңіз:',
+            invite_ph: 'inv_…',
+            invite_btn: 'Кіру',
+            claim_admin_btn: 'Меңгеруші ретінде кіру',
+            dev_title: 'Профиль таңдау (браузер)',
+            dev_desc: 'Telegram ішінде профиль автоматты анықталады.',
+            saved: 'Сақталды',
+            deleted: 'Өшірілді',
+            undone: 'Қайтарылды',
+            undo: 'Қайтару',
+            err_over: 'Үлестер қосындысы ағын кредитінен асып кетті',
+            err_last_admin: 'Жалғыз меңгерушінің құқығын алуға болмайды',
+            err_generic: 'Өрістерді тексеріңіз',
+        },
+    };
+
+    const state = {
+        lang: document.documentElement.lang === 'kk' ? 'kk' : 'ru',
+        authStatus: 'loading',
+        user: null,
+        department: { norm_credits: 65, academic_year: '2022–2023', name_ru: '', name_kk: '' },
+        perms: new Set(),
+        dlToken: '',
+        devCanSwitch: false,
+        devUsers: [],
+        unlinkedInfo: null,
+        streams: [],
+        teachers: [],
+        suggestions: [],
+        inboxPending: 0,
+        inboxItems: null,
+        usersList: null,
+        home: null,
+        tab: 'streams',
+        hubTab: 'reports',
+        streamFilter: 'all',
+        streamStatus: 'all',
+        streamChip: '',
+        teacherFilter: 'all',
+        search: '',
+        bulkMode: false,
+        bulkIds: new Set(),
+        sheetOpen: false,
+        sheetCtx: null,
+        a4Open: false,
+        a4PdfUrl: '',
+        a4PdfName: '',
+        a4RefWidth: 820,
+        lastUndo: null,
+        toastTimer: null,
+    };
+
+    const tr = (k) => DICT[state.lang]?.[k] || DICT.ru[k] || k;
+    const roleName = (r, full = false) => {
+        if (r === 'admin') return tr(full ? 'role_admin_full' : 'role_admin');
+        if (r === 'viewer') return tr(full ? 'role_viewer_full' : 'role_viewer');
+        return tr(full ? 'role_teacher_full' : 'role_teacher');
+    };
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+    const fmt = (n) => {
+        const v = Math.round(Number(n || 0) * 10) / 10;
+        return Number.isInteger(v) ? String(v) : v.toFixed(1);
+    };
+
+    async function api(path, opts = {}) {
+        const headers = { ...(opts.headers || {}) };
+        if (INIT_DATA) headers['X-Telegram-Init-Data'] = INIT_DATA;
+        if (START_PARAM) headers['X-Telegram-Start-Param'] = START_PARAM;
+        if (opts.body && typeof opts.body !== 'string') {
+            headers['Content-Type'] = 'application/json';
+            opts.body = JSON.stringify(opts.body);
+        }
+        const res = await fetch(path, { ...opts, headers });
+        const data = await res.json().catch(() => ({ ok: false, error: 'network' }));
+        if (!res.ok || data.ok === false) {
+            const err = new Error(data.error || 'error');
+            err.code = data.error;
+            throw err;
+        }
+        return data;
+    }
+
+    function applyBootstrap(data) {
+        state.lang = data.lang || state.lang;
+        document.documentElement.lang = state.lang;
+        state.authStatus = data.auth_status;
+        if (data.auth_status === 'ok') {
+            state.user = data.user;
+            state.department = data.department || state.department;
+            state.perms = new Set(data.permissions || []);
+            state.dlToken = data.dl_token || '';
+            state.devCanSwitch = !!data.dev_can_switch;
+            state.streams = data.streams || [];
+            state.teachers = data.teachers || [];
+            state.suggestions = data.suggestions || [];
+            state.inboxPending = data.inbox_pending || 0;
+            state.home = data.home || null;
+            if (state.user.role === 'viewer' && (state.tab === 'balance' || state.tab === 'hub')) {
+                state.tab = 'reports';
+            }
+        } else if (data.auth_status === 'unlinked') {
+            state.unlinkedInfo = data.info;
+        } else {
+            state.devUsers = data.dev_users || [];
+        }
+        renderAll();
+    }
+
+    function renderAll() {
+        renderHeader();
+        renderMain();
+        renderTabBar();
+        renderBulkBar();
+    }
+
+    function getInitials(name) {
+        const clean = (name || '').replace(/\s*\(.*?\)\s*/g, '').trim();
+        const parts = clean.split(/[\s.]+/).filter(Boolean);
+        if (!parts.length) return 'U';
+        if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+        return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+
+    function getMyAvatarHtml(cls = 'tab-avatar') {
+        const tgUser = tg?.initDataUnsafe?.user;
+        const photoUrl = tgUser?.photo_url;
+        const displayName = (state.user?.teacher_short_name || state.user?.full_name || tgUser?.first_name || 'U').replace(/\s*\(.*?\)\s*/g, '');
+        if (photoUrl) {
+            return `<img src="${esc(photoUrl)}" class="${cls}" alt="">`;
+        }
+        return `<span class="${cls}">${esc(getInitials(displayName))}</span>`;
+    }
+
+    function renderProfileHero() {
+        if (!state.user) return '';
+        const tgUser = tg?.initDataUnsafe?.user;
+        const rawName = (state.user.teacher_short_name || state.user.full_name || '').replace(/\s*\(.*?\)\s*/g, '');
+        const uname = state.user.username || tgUser?.username || '';
+        const isAdmin = state.user.role === 'admin';
+        const d = state.department || {};
+        return `
+        <div class="profile-hero">
+            <div class="profile-top">
+                ${getMyAvatarHtml('avatar-lg')}
+                <div class="profile-meta">
+                    <div class="profile-name">${esc(rawName)}</div>
+                    <div class="profile-sub">
+                        <span class="pill pill-lec">${esc(roleName(state.user.role, true))}</span>
+                        ${uname ? `<span>@${esc(uname)}</span>` : ''}
+                        ${state.devCanSwitch ? `<button class="link-btn t-xs" id="identityPill">DEV ▾</button>` : ''}
+                    </div>
+                </div>
+            </div>
+            <div class="profile-settings">
+                <div class="setting-row">
+                    <span class="muted">${esc(tr('lang_lbl'))}</span>
+                    <div class="seg-lang" role="group" aria-label="Language">
+                        <button type="button" data-lang="ru" class="${state.lang === 'ru' ? 'active' : ''}">RU</button>
+                        <button type="button" data-lang="kk" class="${state.lang === 'kk' ? 'active' : ''}">KZ</button>
+                    </div>
+                </div>
+                ${isAdmin ? `
+                <div class="setting-row" style="cursor:pointer;" data-action="open-dept-sheet">
+                    <span class="muted">${esc(tr('dept_lbl'))}</span>
+                    <span class="c-accent fw-6 num">${esc(d.academic_year || '2022-2023')} · ${fmt(d.norm_credits || 65)} ${esc(tr('cr'))} ›</span>
+                </div>` : ''}
+            </div>
+        </div>`;
+    }
+
+    function renderHeader() {
+        const topbar = document.getElementById('appTopbar');
+        const toolbar = document.getElementById('topToolbar');
+        const showToolbar = state.authStatus === 'ok'
+            && state.perms.has('view_all')
+            && (state.tab === 'streams' || state.tab === 'teachers');
+        if (topbar) topbar.style.display = showToolbar ? 'block' : 'none';
+        if (toolbar) toolbar.style.display = showToolbar ? 'block' : 'none';
+        if (!showToolbar) return;
+
+        const input = document.getElementById('searchInput');
+        input.placeholder = state.tab === 'streams' ? tr('search_streams') : tr('search_teachers');
+        if (input.value !== state.search) input.value = state.search;
+        document.getElementById('searchClear').style.display = state.search ? 'block' : 'none';
+
+        const chipsEl = document.getElementById('filterChips');
+        if (state.tab === 'streams') {
+            const counts = {
+                all: state.streams.length,
+                free: state.streams.filter((s) => s.status !== 'full').length,
+                assigned: state.streams.filter((s) => s.status === 'full').length,
+                sem1: state.streams.filter((s) => s.semester === 1).length,
+                sem2: state.streams.filter((s) => s.semester === 2).length,
+                split: state.streams.filter((s) => s.is_split).length,
+            };
+            const segDefs = [
+                ['all', tr('f_all'), counts.all],
+                ['free', tr('f_free'), counts.free],
+                ['assigned', tr('f_assigned'), counts.assigned],
+            ];
+            const chipDefs = [
+                ['sem1', tr('f_sem1_full'), counts.sem1],
+                ['sem2', tr('f_sem2_full'), counts.sem2],
+                ['split', tr('f_split_full'), counts.split],
+            ];
+            chipsEl.className = 'filter-stack';
+            chipsEl.innerHTML = `
+                <div class="segmented compact filter-seg">
+                    ${segDefs.map(([k, lbl, cnt]) => `
+                        <button type="button" class="${state.streamStatus === k ? 'active' : ''}" data-action="stream-status" data-val="${k}">
+                            <span>${esc(lbl)}</span>
+                            <span class="chip-count num">${cnt}</span>
+                        </button>`).join('')}
+                </div>
+                <div class="chips">
+                    ${chipDefs.map(([k, lbl, cnt]) => `
+                        <button type="button" class="chip ${state.streamChip === k ? 'active' : ''}" data-action="stream-chip" data-val="${k}">
+                            ${esc(lbl)} <span class="chip-count num">${cnt}</span>
+                        </button>`).join('')}
+                </div>`;
+        } else {
+            const staffCnt = state.teachers.filter((t) => !t.is_vacancy).length;
+            const vacCnt = state.teachers.filter((t) => t.is_vacancy).length;
+            const imbalanceCnt = state.teachers.filter((t) => !t.is_vacancy && (t.status === 'overload' || t.status === 'underload')).length;
+            const defs = [
+                ['all', tr('tf_all'), state.teachers.length],
+                ['staff', tr('tf_staff'), staffCnt],
+                ['vacancy', tr('tf_vac_dept'), vacCnt],
+                ['imbalance', tr('tf_imbalance'), imbalanceCnt],
+            ];
+            chipsEl.className = 'chips';
+            chipsEl.innerHTML = defs.map(([k, lbl, cnt]) => `
+                <button type="button" class="chip ${state.teacherFilter === k ? 'active' : ''}" data-action="teacher-filter" data-val="${k}">
+                    ${esc(lbl)} <span class="chip-count num">${cnt}</span>
+                </button>`).join('');
+        }
+    }
+
+    function filteredStreams() {
+        const q = state.search.toLowerCase().trim();
+        return state.streams.filter((s) => {
+            if (q) {
+                const hay = `${s.discipline} ${s.groups} ${s.allocations.map((a) => `${a.short_name} ${a.code}`).join(' ')}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            if (state.streamStatus === 'free' && s.status === 'full') return false;
+            if (state.streamStatus === 'assigned' && s.status !== 'full') return false;
+            if (state.streamChip === 'sem1' && s.semester !== 1) return false;
+            if (state.streamChip === 'sem2' && s.semester !== 2) return false;
+            if (state.streamChip === 'split' && !s.is_split) return false;
+            return true;
+        });
+    }
+
+    function renderMain() {
+        const scroller = document.getElementById('appScroll');
+        const prevScroll = scroller ? scroller.scrollTop : 0;
+        const el = document.getElementById('mainScreen');
+        if (state.authStatus === 'loading') { el.innerHTML = `<div class="empty-state">…</div>`; return; }
+        if (state.authStatus === 'unlinked') { el.innerHTML = renderUnlinkedScreen(); return; }
+        if (state.authStatus !== 'ok') { el.innerHTML = renderDevLoginScreen(); return; }
+        if (!state.perms.has('view_all')) { el.innerHTML = renderTeacherHomeScreen(); }
+        else if (state.tab === 'streams') el.innerHTML = renderStreamsView();
+        else if (state.tab === 'teachers') el.innerHTML = renderTeachersView();
+        else if (state.tab === 'balance') el.innerHTML = renderBalanceView();
+        else el.innerHTML = renderHubView();
+        if (scroller && prevScroll > 0) scroller.scrollTop = prevScroll;
+    }
+
+    function renderStreamsView() {
+        const list = filteredStreams();
+        const canAssign = state.perms.has('assign');
+        const headRight = canAssign ? `
+            <div class="section-actions">
+                ${state.bulkMode
+                    ? `<button class="link-btn" data-action="bulk-select-visible">${esc(tr('bulk_select_vis'))}</button>`
+                    : `<button class="link-btn" data-action="open-stream-form">${esc(tr('add_stream'))}</button>`}
+                <button class="link-btn" data-action="toggle-bulk">${esc(state.bulkMode ? tr('bulk_cancel') : tr('bulk_enter'))}</button>
+            </div>` : '';
+
+        if (!list.length) {
+            return `<div class="section-bar"><span>${esc(tr('streams_found'))}: 0</span>${headRight}</div>
+                    <div class="empty-state">${esc(tr('nothing_found'))}</div>`;
+        }
+
+        const cards = list.map((s) => {
+            const sel = state.bulkIds.has(s.id);
+            let allocHtml = '';
+            if (!s.allocations.length) {
+                allocHtml = `<span class="pill pill-free"><span class="dot dot-err"></span>${esc(tr('unassigned'))} · ${fmt(s.credits)} ${esc(tr('cr'))}</span>`;
+            } else {
+                const shown = s.allocations.slice(0, 2);
+                const hiddenCnt = s.allocations.length - shown.length;
+                allocHtml = shown.map((a) => `
+                    <span class="teacher-chip ${a.is_vacancy ? 'vacancy' : ''}">
+                        <span class="dot ${a.is_vacancy ? 'dot-warn' : 'dot-ok'}"></span>
+                        ${esc(a.short_name)}${s.is_split || s.status === 'partial' ? ` · <span class="num">${fmt(a.credits)}</span>` : ''}
+                    </span>`).join('');
+                if (hiddenCnt > 0) {
+                    allocHtml += `<span class="teacher-chip num c-accent">+${hiddenCnt} ${esc(tr('more_teachers'))}</span>`;
+                }
+                if (s.remaining > 0.05) {
+                    allocHtml += `<span class="pill pill-free">+${fmt(s.remaining)} ${esc(tr('free_rem'))}</span>`;
+                }
+            }
+            return `
+            <article class="card ${canAssign ? 'tap' : ''} ${sel ? 'selected' : ''}" data-action="open-stream" data-id="${s.id}">
+                <div class="stream-row">
+                    ${state.bulkMode ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                    <div class="stream-body">
+                        <div class="stream-head">
+                            <div class="stream-title">${esc(s.discipline)}</div>
+                            <span class="pill ${s.with_lecture ? 'pill-lec' : 'pill-lab'}">${esc(s.with_lecture ? tr('lec_badge') : tr('lab_badge'))}</span>
+                        </div>
+                        <div style="margin-top:5px;">
+                            <span class="meta-tag">${esc(s.groups)}</span>
+                        </div>
+                        <div class="meta-line num" style="margin-top:5px;">
+                            <span><strong>${fmt(s.credits)}</strong> ${esc(tr('cr'))} (${s.hours} ${esc(tr('hr'))})</span>
+                            <span>· ${s.semester} ${esc(tr('sem'))}</span>
+                            ${s.level >= 1 ? `<span class="pill pill-mag">${esc(tr('mag_badge'))}</span>` : ''}
+                        </div>
+                        <div class="alloc-footer">
+                            <div class="alloc-chips">${allocHtml}</div>
+                            ${canAssign && !state.bulkMode ? `<span class="muted t-md">›</span>` : ''}
+                        </div>
+                    </div>
+                </div>
+            </article>`;
+        }).join('');
+
+        return `<div class="section-bar"><span class="num">${esc(tr('streams_found'))}: ${list.length}</span>${headRight}</div>${cards}`;
+    }
+
+    function renderTeachersView() {
+        const q = state.search.toLowerCase().trim();
+        const canAssign = state.perms.has('assign');
+        const list = state.teachers.filter((t) => {
+            if (q && !`${t.short_name} ${t.full_name} ${t.code} ${t.position} ${t.competencies}`.toLowerCase().includes(q)) return false;
+            if (state.teacherFilter === 'staff') return !t.is_vacancy;
+            if (state.teacherFilter === 'vacancy') return t.is_vacancy;
+            if (state.teacherFilter === 'imbalance') return !t.is_vacancy && (t.status === 'overload' || t.status === 'underload');
+            if (state.teacherFilter !== 'all') return !t.is_vacancy && t.status === state.teacherFilter;
+            return true;
+        });
+
+        const topBar = `
+            <div class="section-bar">
+                <span class="num">${esc(tr('teachers_found'))}: ${list.length}</span>
+                ${canAssign ? `<button class="link-btn" data-action="open-teacher-form">${esc(tr('add_teacher'))}</button>` : ''}
+            </div>`;
+
+        if (!list.length) return topBar + `<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
+
+        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+
+        return topBar + list.map((t) => {
+            const color = t.is_vacancy ? 'var(--warn)'
+                : (t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)'));
+            const badgeHtml = t.is_pool
+                ? `<span class="pill pill-mag">${esc(tr('pool_badge'))}</span>`
+                : (t.is_vacancy
+                    ? `<span class="pill pill-vac">${esc(tr('vac_badge'))}</span>`
+                    : '');
+            return `
+            <article class="swipe-card" data-tid="${t.id}">
+                ${canAssign ? `
+                <button class="swipe-del-btn" data-action="swipe-del-teacher" data-id="${t.id}">
+                    ${trashSvg}
+                    <span>${esc(tr('delete_btn'))}</span>
+                </button>` : ''}
+                <div class="teacher-cell" ${canAssign ? 'data-swipeable="1"' : ''} data-action="open-teacher" data-id="${t.id}">
+                    <div class="row-start">
+                        <div>
+                            <div class="t-md" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                <span>${esc(t.short_name)}</span>
+                                ${badgeHtml}
+                            </div>
+                            <div class="t-sm muted">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                        </div>
+                        <div style="text-align:right;" class="num">
+                            <span class="t-md fw-7" style="color:${color};">${fmt(t.year)}</span>
+                            <span class="t-xs muted"> / ${fmt(t.target)} ${esc(tr('cr'))}</span>
+                        </div>
+                    </div>
+                    <div class="meter"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
+                    <div class="row-between t-xs muted num">
+                        <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
+                        <span class="fw-6" style="color:${color};">${t.percent}% (${t.free >= 0 ? '+' : ''}${fmt(t.free)}) ›</span>
+                    </div>
+                </div>
+            </article>`;
+        }).join('');
+    }
+
+    function renderBalanceView() {
+        const totalCr = state.streams.reduce((a, s) => a + s.credits, 0);
+        const overCnt = state.teachers.filter((t) => !t.is_vacancy && t.status === 'overload').length;
+        const underCnt = state.teachers.filter((t) => !t.is_vacancy && t.status === 'underload').length;
+
+        const kpi = `
+        <div class="kpi-grid num">
+            <div class="kpi-box"><div class="kpi-val">${fmt(totalCr)}</div><div class="kpi-lbl">${esc(tr('bal_total'))}</div></div>
+            <div class="kpi-box"><div class="kpi-val c-err">${overCnt}</div><div class="kpi-lbl">${esc(tr('bal_over'))}</div></div>
+            <div class="kpi-box"><div class="kpi-val c-warn">${underCnt}</div><div class="kpi-lbl">${esc(tr('bal_under'))}</div></div>
+        </div>`;
+
+        if (!state.suggestions.length) {
+            return kpi + `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
+        }
+
+        const applyAllBtn = `
+        <button class="btn btn-primary btn-block" style="margin-bottom:12px;" data-action="apply-all-plan">
+            ${esc(tr('bal_apply_all'))} (${state.suggestions.length})
+        </button>`;
+
+        const cards = state.suggestions.map((sg, idx) => {
+            const s = sg.stream;
+            const c = sg.candidate;
+            const fromHtml = sg.from_teacher
+                ? `<span class="c-err fw-6">${esc(sg.from_teacher.short_name)} (${sg.from_teacher.percent}%)</span> → `
+                : `<span class="c-err fw-6">${esc(tr('unassigned'))}</span> → `;
+            return `
+            <article class="card">
+                <div class="stream-head">
+                    <div class="stream-title">${esc(s.discipline)}</div>
+                    <span class="pill pill-ok num">${c.score}%</span>
+                </div>
+                <div class="meta-line">
+                    <span class="meta-tag">${esc(s.groups)}</span>
+                    <span class="num"><strong>${fmt(sg.credits)}</strong> ${esc(tr('cr'))} · ${s.semester} ${esc(tr('sem'))}</span>
+                </div>
+                <div class="t-sm" style="margin:9px 0;">
+                    ${fromHtml}<strong class="c-ok">${esc(c.short_name)}</strong>
+                    <span class="muted t-xs num">(+${fmt(c.free)} ${esc(tr('free_rem'))})</span>
+                </div>
+                <button class="btn btn-primary btn-sm btn-block" data-action="apply-one-sug" data-idx="${idx}">
+                    ${esc(tr('bal_transfer'))} ${fmt(sg.credits)} ${esc(tr('cr'))} → ${esc(c.short_name)}
+                </button>
+            </article>`;
+        }).join('');
+
+        return kpi + applyAllBtn + cards;
+    }
+
+    function renderHubView() {
+        const isAdmin = state.user.role === 'admin';
+        const profileHero = renderProfileHero();
+        const seg = isAdmin ? `
+            <div class="segmented">
+                <button class="${state.hubTab === 'access' ? 'active' : ''}" data-action="hub-tab" data-val="access">${esc(tr('hub_access'))}</button>
+                <button class="${state.hubTab === 'reports' ? 'active' : ''}" data-action="hub-tab" data-val="reports">${esc(tr('hub_reports'))}</button>
+                <button class="${state.hubTab === 'inbox' ? 'active' : ''}" data-action="hub-tab" data-val="inbox">
+                    ${esc(tr('hub_inbox'))}${state.inboxPending ? ` (${state.inboxPending})` : ''}
+                </button>
+            </div>` : '';
+
+        if (!isAdmin || state.hubTab === 'reports') return profileHero + seg + renderReportsPane();
+        if (state.hubTab === 'inbox') return profileHero + seg + renderInboxPane();
+        return profileHero + seg + renderAccessPane();
+    }
+
+    function renderReportsPane() {
+        const gsheetsUrl = `/api/tma/export/gsheets?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
+
+        return `
+        <div class="card">
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                <button class="btn btn-primary btn-block" data-action="preview-form3">
+                    ${esc(tr('open_f3_a4'))}
+                </button>
+                <button class="btn btn-ghost btn-block" data-action="ext-download" data-url="${esc(gsheetsUrl)}" data-fn="uniload_google_sheets.csv">
+                    ${esc(tr('exp_gsheets'))}
+                </button>
+            </div>
+        </div>
+        ${state.teachers.map((t) => `
+            <div class="card tap row-between num" data-action="open-teacher" data-id="${t.id}">
+                <div>
+                    <div class="t-md">${esc(t.short_name)}</div>
+                    <div class="t-xs muted">${esc(t.position)} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                </div>
+                <span class="c-accent t-sm fw-6">№2 ›</span>
+            </div>`).join('')}`;
+    }
+
+    function renderInboxPane() {
+        if (!state.inboxItems) { loadInbox(); return `<div class="empty-state">…</div>`; }
+        if (!state.inboxItems.length) return `<div class="empty-state">${esc(tr('inbox_empty'))}</div>`;
+        return state.inboxItems.map((r) => {
+            const stLbl = r.status === 'approved' ? tr('status_approved')
+                : (r.status === 'rejected' ? tr('status_rejected') : tr('status_pending'));
+            const pillCls = r.status === 'approved' ? 'pill-ok' : (r.status === 'rejected' ? 'pill-free' : 'pill-vac');
+            return `
+            <article class="card">
+                <div class="stream-head">
+                    <div class="t-md">${esc(r.short_name)}</div>
+                    <span class="pill ${pillCls}">${esc(stLbl)}</span>
+                </div>
+                ${r.discipline ? `<div class="t-xs muted" style="margin-top:3px;">${esc(r.discipline)} (${esc(r.groups || '')})</div>` : ''}
+                <div class="t-sm" style="margin-top:6px;">${esc(r.message)}</div>
+                ${r.status === 'pending' ? `
+                <div style="display:flex;gap:8px;margin-top:10px;">
+                    <button class="btn btn-ok btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="approved">${esc(tr('req_approve'))}</button>
+                    <button class="btn btn-danger btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="rejected">${esc(tr('req_reject'))}</button>
+                </div>` : ''}
+            </article>`;
+        }).join('');
+    }
+
+    function renderAccessPane() {
+        if (!state.usersList) { loadUsers(); return `<div class="empty-state">…</div>`; }
+        const headBar = `
+            <div class="section-bar">
+                <span class="num">${esc(tr('teachers_found'))}: ${state.usersList.length}</span>
+                <button class="link-btn" data-action="open-user-form">${esc(tr('add_user'))}</button>
+            </div>`;
+
+        const tgSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>`;
+        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+
+        return headBar + state.usersList.map((u) => {
+            const cleanName = (u.teacher_short_name || u.full_name || '').replace(/\s*\(.*?\)\s*/g, '');
+            const canDel = u.id !== state.user.id;
+
+            return `
+            <article class="swipe-card" data-uid="${u.id}">
+                ${canDel ? `
+                <button class="swipe-del-btn" data-action="del-user" data-id="${u.id}">
+                    ${trashSvg}
+                    <span>${esc(tr('delete_btn'))}</span>
+                </button>` : ''}
+                <div class="user-cell" ${canDel ? 'data-swipeable="1"' : ''}>
+                    <div class="avatar-sm">
+                        ${esc(getInitials(cleanName))}
+                        <span class="avatar-dot ${u.linked ? 'online' : ''}"></span>
+                    </div>
+                    <div class="user-info">
+                        <div class="user-title">${esc(cleanName)}</div>
+                        <div class="user-sub">
+                            <button type="button" class="role-mini" data-action="pick-user-role" data-uid="${u.id}" data-role="${esc(u.role)}">
+                                ${esc(roleName(u.role))}
+                            </button>
+                            ${u.linked && u.username ? `<span>@${esc(u.username)}</span>` : ''}
+                        </div>
+                    </div>
+                    <div class="user-actions">
+                        ${!u.linked ? `
+                            <button class="btn-invite" data-action="share-invite" data-link="${esc(u.invite_link)}" data-name="${esc(cleanName)}">
+                                ${tgSvg}<span>${esc(tr('share_tg'))}</span>
+                            </button>
+                        ` : (canDel ? `
+                            <button class="btn btn-ghost btn-xs" data-action="unlink-user" data-id="${u.id}">${esc(tr('unlink_btn'))}</button>
+                        ` : '')}
+                    </div>
+                </div>
+            </article>`;
+        }).join('');
+    }
+
+    function renderTeacherHomeScreen() {
+        const h = state.home;
+        const profileHero = renderProfileHero();
+        if (!h) return profileHero + `<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
+        const t = h.teacher;
+        const color = t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)');
+
+        const courses = h.streams.map((s) => `
+            <article class="card">
+                <div class="stream-head">
+                    <div class="stream-title">${esc(s.discipline)}</div>
+                    <span class="pill ${s.with_lecture ? 'pill-lec' : 'pill-lab'}">${esc(s.with_lecture ? tr('lec_badge') : tr('lab_badge'))}</span>
+                </div>
+                <div class="meta-line">
+                    <span class="meta-tag">${esc(s.groups)}</span>
+                    <span class="num"><strong>${fmt(s.my_credits)}</strong> ${esc(tr('cr'))} (${s.my_hours} ${esc(tr('hr'))})</span>
+                    <span>· ${s.semester} ${esc(tr('sem'))}</span>
+                </div>
+            </article>`).join('');
+
+        return profileHero + `
+        <div class="hero-card num">
+            <div class="t-lg">${esc(t.full_name)}</div>
+            <div class="t-sm muted" style="margin-top:2px;">${esc(t.position)} · ${t.rate} ${esc(tr('rate_short'))}</div>
+            <div class="meter" style="margin:11px 0 6px;"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
+            <div class="row-between t-sm">
+                <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
+                <strong style="color:${color};">${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))} (${t.hours} ${esc(tr('hr'))})</strong>
+            </div>
+            <button class="btn ${h.confirmed_at ? 'btn-ghost' : 'btn-ok'} btn-block" style="margin-top:12px;" data-action="confirm-my-load">
+                ${esc(h.confirmed_at ? tr('my_confirmed') : tr('my_confirm_btn'))}
+            </button>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:14px;">
+            <button class="btn btn-primary" style="flex:1;" data-action="open-note-sheet">${esc(tr('my_note_btn'))}</button>
+            <button class="btn btn-ghost" data-action="preview-form2" data-id="${t.id}">${esc(tr('open_f2_a4'))}</button>
+        </div>
+        <div class="section-bar"><span>${esc(tr('my_courses'))}: ${h.streams.length}</span></div>
+        ${courses || `<div class="empty-state">${esc(tr('teacher_no_streams'))}</div>`}`;
+    }
+
+    function renderUnlinkedScreen() {
+        const info = state.unlinkedInfo || {};
+        return `
+        <div class="card" style="padding:16px;">
+            <div class="t-lg" style="margin-bottom:6px;">${esc(tr('unlinked_title'))}</div>
+            <p class="t-sm muted" style="margin-bottom:12px;">${esc(tr('unlinked_desc'))}</p>
+            <input id="inviteCodeInput" class="field-input" placeholder="${esc(tr('invite_ph'))}" style="margin-bottom:10px;">
+            <button class="btn btn-primary btn-block" data-action="redeem-invite">${esc(tr('invite_btn'))}</button>
+            ${info.setup_available ? `
+                <button class="btn btn-ok btn-block" style="margin-top:10px;" data-action="claim-admin">
+                    ${esc(tr('claim_admin_btn'))}
+                </button>` : ''}
+        </div>`;
+    }
+
+    function renderDevLoginScreen() {
+        if (!state.devUsers.length) {
+            return `<div class="card">Откройте приложение через Telegram.</div>`;
+        }
+        return `
+        <div class="card" style="margin-bottom:12px;">
+            <div class="t-lg" style="margin-bottom:4px;">${esc(tr('dev_title'))}</div>
+            <div class="t-sm muted">${esc(tr('dev_desc'))}</div>
+        </div>` + state.devUsers.map((u) => `
+        <div class="card tap row-between" data-action="dev-pick" data-id="${u.id}">
+            <div>
+                <div class="t-md">${esc(u.full_name)}</div>
+                <div class="t-xs muted">${esc(roleName(u.role, true))}</div>
+            </div>
+            <span class="c-accent fw-6 t-sm">→</span>
+        </div>`).join('');
+    }
+
+    function renderTabBar() {
+        const nav = document.getElementById('bottomTabBar');
+        if (state.authStatus !== 'ok' || !state.perms.has('view_all')) {
+            nav.style.display = 'none';
+            return;
+        }
+        nav.style.display = 'flex';
+        const isAdmin = state.user.role === 'admin';
+        const avatarIcon = getMyAvatarHtml('tab-avatar');
+        const tabs = isAdmin ? [
+            ['streams', tr('tab_streams'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>`],
+            ['teachers', tr('tab_teachers'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="17.5" cy="9.5" r="2.5"/><path d="M16 14.5c2.5.3 4.5 1.8 4.5 4.5"/></svg>`],
+            ['balance', tr('tab_balance'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>`, state.suggestions.length],
+            ['hub', tr('tab_hub'), avatarIcon, state.inboxPending],
+        ] : [
+            ['streams', tr('tab_streams'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>`],
+            ['teachers', tr('tab_teachers'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/></svg>`],
+            ['reports', tr('tab_reports'), avatarIcon],
+        ];
+        nav.innerHTML = tabs.map(([id, lbl, icon, badge]) => `
+            <button class="tab-btn ${state.tab === id ? 'active' : ''}" data-action="switch-tab" data-tab="${id}">
+                ${icon}
+                <span>${esc(lbl)}</span>
+                ${badge ? `<span class="tab-badge num">${badge}</span>` : ''}
+            </button>`).join('');
+    }
+
+    function renderBulkBar() {
+        const bar = document.getElementById('bulkActionBar');
+        if (!state.bulkMode || !state.bulkIds.size) {
+            bar.classList.remove('visible');
+            return;
+        }
+        const selected = state.streams.filter((s) => state.bulkIds.has(s.id));
+        const sumCr = selected.reduce((a, s) => a + s.credits, 0);
+        bar.innerHTML = `
+            <div class="num t-sm fw-6">
+                ${selected.length} · <span class="c-accent">${fmt(sumCr)} ${esc(tr('cr'))}</span>
+            </div>
+            <button class="btn btn-primary btn-sm" data-action="open-bulk-sheet">
+                ${esc(tr('bulk_assign_btn'))} →
+            </button>`;
+        bar.classList.add('visible');
+    }
+
+    // --------------------------------------------------------- Bottom Sheet & Telegram BackButton
+    const backdropEl = document.getElementById('sheetBackdrop');
+    const sheetEl = document.getElementById('bottomSheet');
+    const sheetBody = document.getElementById('sheetBody');
+    const a4ModalEl = document.getElementById('a4Modal');
+
+    function syncBackBtn() {
+        if (!tg?.BackButton) return;
+        if (state.a4Open || state.sheetOpen) tg.BackButton.show();
+        else tg.BackButton.hide();
+    }
+    tg?.BackButton?.onClick(() => {
+        if (state.a4Open) closeA4Preview();
+        else if (state.sheetOpen) closeSheet();
+    });
+
+    function openSheet(ctx) {
+        tg?.disableVerticalSwipes?.();
+        state.sheetCtx = ctx;
+        state.sheetOpen = true;
+        if (sheetBody) sheetBody.scrollTop = 0;
+        _doRenderSheet(ctx);
+        if (sheetBody) sheetBody.scrollTop = 0;
+        sheetEl.style.transition = '';
+        sheetEl.style.transform = '';
+        backdropEl.style.transition = '';
+        backdropEl.style.opacity = '';
+        backdropEl.classList.add('open');
+        sheetEl.classList.add('open');
+        syncBackBtn();
+    }
+
+    function closeSheet() {
+        state.sheetOpen = false;
+        state.sheetCtx = null;
+        sheetEl.style.transition = '';
+        sheetEl.style.transform = '';
+        backdropEl.style.transition = '';
+        backdropEl.style.opacity = '';
+        backdropEl.classList.remove('open');
+        sheetEl.classList.remove('open');
+        syncBackBtn();
+    }
+
+    // Non-passive touch drag-to-dismiss optimized for 60/120fps on iOS WKWebView (zero reflows)
+    (() => {
+        const handle = document.getElementById('sheetHandle');
+        let startY = 0, startTime = 0, dy = 0, active = false, bodyTracking = false;
+        let cachedH = 400, cachedThreshold = 200, cachedFade = 300, rafId = 0, pendingY = 0;
+
+        const renderDragFrame = () => {
+            rafId = 0;
+            if (!active) return;
+            sheetEl.style.transform = `translate3d(0, ${pendingY}px, 0)`;
+            backdropEl.style.opacity = String(Math.max(0, 1 - pendingY / cachedFade));
+        };
+
+        const applyDrag = (delta) => {
+            dy = Math.max(0, delta);
+            pendingY = dy;
+            if (dy >= cachedThreshold) {
+                if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+                active = false;
+                bodyTracking = false;
+                haptic.tap('light');
+                closeSheet();
+                return true;
+            }
+            if (!rafId) rafId = requestAnimationFrame(renderDragFrame);
+            return false;
+        };
+
+        const beginDrag = (y) => {
+            startY = y;
+            startTime = Date.now();
+            dy = 0;
+            pendingY = 0;
+            active = true;
+            cachedH = sheetEl.offsetHeight || 400;
+            cachedThreshold = Math.max(180, Math.round(cachedH * 0.48));
+            cachedFade = Math.max(240, cachedH * 0.75);
+            sheetEl.style.transition = 'none';
+            backdropEl.style.transition = 'none';
+        };
+
+        const finishDrag = () => {
+            if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+            if (!active) {
+                bodyTracking = false;
+                return;
+            }
+            active = false;
+            bodyTracking = false;
+            const elapsed = Math.max(1, Date.now() - startTime);
+            const velocity = dy / elapsed;
+            sheetEl.style.transition = '';
+            backdropEl.style.transition = '';
+            if (dy > 75 || (dy > 32 && velocity > 0.45)) {
+                closeSheet();
+            } else {
+                sheetEl.style.transform = '';
+                backdropEl.style.opacity = '';
+            }
+        };
+
+        handle.addEventListener('touchstart', (e) => {
+            bodyTracking = false;
+            beginDrag(e.touches[0].clientY);
+        }, { passive: false });
+
+        handle.addEventListener('touchmove', (e) => {
+            if (!active) return;
+            e.preventDefault();
+            e.stopPropagation();
+            applyDrag(e.touches[0].clientY - startY);
+        }, { passive: false });
+
+        handle.addEventListener('touchend', finishDrag);
+        handle.addEventListener('touchcancel', finishDrag);
+
+        // Body swipe-to-dismiss: never interrupt normal scrolling; only engage after a deliberate >28px downward pull from scrollTop <= 1
+        let canPullFromBody = false;
+        const PULL_THRESHOLD = 28;
+
+        sheetBody.addEventListener('touchstart', (e) => {
+            startY = e.touches[0].clientY;
+            startTime = Date.now();
+            dy = 0;
+            const isInteractive = !!e.target.closest('button, [data-action], input, a, textarea, .picker-item, .teacher-chip, .stepper, .chip');
+            canPullFromBody = (sheetBody.scrollTop <= 1) && !isInteractive;
+        }, { passive: true });
+
+        sheetBody.addEventListener('touchmove', (e) => {
+            const curY = e.touches[0].clientY;
+            if (!active) {
+                if (!canPullFromBody) return;
+                if (sheetBody.scrollTop > 1) {
+                    canPullFromBody = false;
+                    return;
+                }
+                const delta = curY - startY;
+                if (delta < -6) {
+                    canPullFromBody = false;
+                    return;
+                }
+                if (delta > PULL_THRESHOLD) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    beginDrag(curY);
+                }
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            applyDrag(curY - startY);
+        }, { passive: false });
+
+        sheetBody.addEventListener('touchend', () => {
+            canPullFromBody = false;
+            finishDrag();
+        });
+        sheetBody.addEventListener('touchcancel', () => {
+            canPullFromBody = false;
+            finishDrag();
+        });
+
+        backdropEl.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+    })();
+
+    // --------------------------------------------------------- In-App A4 Sheet Viewer
+    function fitA4InModal() {
+        if (!state.a4Open) return;
+        const vp = document.getElementById('a4Viewport');
+        const stage = document.getElementById('a4Stage');
+        const paper = stage?.querySelector('.a4-paper');
+        if (!vp || !stage || !paper) return;
+        const avail = vp.clientWidth - 20;
+        const sc = Math.min(1, avail / state.a4RefWidth);
+        paper.style.transform = sc < 1 ? `scale(${sc})` : '';
+        stage.style.height = sc < 1 ? `${Math.ceil(paper.offsetHeight * sc)}px` : '';
+    }
+    window.addEventListener('resize', fitA4InModal);
+
+    async function openA4Preview(sheetApiUrl, pdfUrl, pdfName) {
+        const d = await api(sheetApiUrl);
+        state.a4Open = true;
+        state.a4PdfUrl = pdfUrl;
+        state.a4PdfName = pdfName;
+        state.a4RefWidth = d.width || 820;
+        document.getElementById('a4CloseBtn').textContent = tr('close_btn');
+        document.getElementById('a4PdfBtn').textContent = tr('dl_pdf_btn');
+        document.getElementById('a4Stage').innerHTML = d.html;
+        a4ModalEl.classList.add('open');
+        requestAnimationFrame(fitA4InModal);
+        syncBackBtn();
+    }
+
+    function closeA4Preview() {
+        state.a4Open = false;
+        a4ModalEl.classList.remove('open');
+        document.getElementById('a4Stage').innerHTML = '';
+        syncBackBtn();
+    }
+
+    function reasonText(r) {
+        if (r.code === 'profile') return tr('r_profile');
+        if (r.code === 'senior_degree') return tr('r_senior');
+        if (r.code === 'free') return `+${fmt(r.value)} ${tr('cr')}`;
+        if (r.code === 'partial_free') return `+${fmt(r.value)} ${tr('cr')}`;
+        if (r.code === 'overload') return `${tr('r_overload')} +${fmt(r.value)}`;
+        if (r.code === 'sem_ok') return `${r.sem} ${tr('r_sem_ok')}`;
+        if (r.code === 'sem_busy') return tr('r_sem_busy');
+        return '';
+    }
+
+    function renderSheetCandidatesHtml(ctx) {
+        const s = ctx.stream;
+        const q = (ctx.q || '').toLowerCase().trim();
+        const assignedIds = new Set((s?.allocations || []).map((a) => a.teacher_id));
+        const replaceTarget = (s?.allocations || []).find((a) => a.teacher_id === ctx.replaceTid);
+        const staffActionLabel = replaceTarget ? tr('replace_btn') : ((s?.allocations || []).length ? tr('add_to_stream') : tr('assign_1tap'));
+        const vacActionLabel = replaceTarget ? tr('replace_btn') : ((s?.allocations || []).length ? tr('add_to_stream') : tr('assign_vac_btn'));
+
+        const staffRest = (ctx.all || [])
+            .filter((c) => !c.is_vacancy)
+            .slice()
+            .sort((a, b) => a.short_name.localeCompare(b.short_name, 'ru'))
+            .filter((c) => !q || `${c.short_name} ${c.code} ${c.position}`.toLowerCase().includes(q));
+
+        const vacRest = (ctx.all || [])
+            .filter((c) => c.is_vacancy)
+            .slice()
+            .sort((a, b) => (Number(!!a.is_pool) - Number(!!b.is_pool)) || a.short_name.localeCompare(b.short_name, 'ru'))
+            .filter((c) => !q || `${c.short_name} ${c.code} ${c.position}`.toLowerCase().includes(q));
+
+        const staffHtml = staffRest.map((c) => {
+            const inStream = assignedIds.has(c.teacher_id);
+            return `
+            <div class="cand-row" style="padding:8px 11px;">
+                <div style="min-width:0;flex:1;">
+                    <div class="t-md">${esc(c.short_name)} <span class="muted t-xs">(${fmt(c.year)}/${fmt(c.target)} ${esc(tr('cr'))})</span></div>
+                </div>
+                ${inStream
+                    ? `<button class="btn btn-ok btn-sm" data-action="remove-one-share" data-tid="${c.teacher_id}">${esc(tr('in_stream'))}</button>`
+                    : `<button class="btn btn-ghost btn-sm" data-action="quick-assign" data-tid="${c.teacher_id}">${esc(staffActionLabel)}</button>`}
+            </div>`;
+        }).join('');
+
+        const vacHtml = vacRest.length ? `
+            <div class="t-xs fw-7 muted" style="margin:14px 0 7px;">${esc(tr('vac_section_title'))}</div>
+            ${vacRest.map((c) => {
+                const inStream = assignedIds.has(c.teacher_id);
+                const badge = c.is_pool
+                    ? `<span class="pill pill-mag">${esc(tr('pool_badge'))}</span>`
+                    : `<span class="pill pill-vac">${esc(tr('vac_badge'))}</span>`;
+                return `
+                <div class="cand-row" style="padding:8px 11px;">
+                    <div style="min-width:0;flex:1;">
+                        <div class="t-md" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <span>${esc(c.short_name)}</span>
+                            ${badge}
+                        </div>
+                        <div class="t-xs muted num" style="margin-top:2px;">${esc(c.position)} · ${fmt(c.year)}/${fmt(c.target)} ${esc(tr('cr'))}</div>
+                    </div>
+                    ${inStream
+                        ? `<button class="btn btn-ok btn-sm" data-action="remove-one-share" data-tid="${c.teacher_id}">${esc(tr('in_stream'))}</button>`
+                        : `<button class="btn btn-ghost btn-sm" data-action="quick-assign" data-tid="${c.teacher_id}">${esc(vacActionLabel)}</button>`}
+                </div>`;
+            }).join('')}` : '';
+
+        return (staffHtml || `<div class="empty-state" style="padding:12px 0;">${esc(tr('nothing_found'))}</div>`) + vacHtml;
+    }
+
+    function _doRenderSheet(ctx) {
+        if (!ctx) return;
+
+        if (ctx.type === 'stream') {
+            const s = ctx.stream;
+            const headHtml = `
+                <div class="row-start" style="margin-bottom:3px;">
+                    <div class="t-lg">${esc(s.discipline)}</div>
+                    <button class="link-btn t-sm" data-action="edit-current-stream">${esc(tr('edit_btn'))}</button>
+                </div>
+                <div class="t-sm muted num" style="margin-bottom:12px;">
+                    ${esc(s.groups)} · <strong>${fmt(s.credits)} ${esc(tr('cr'))} (${s.hours} ${esc(tr('hr'))})</strong> · ${s.semester} ${esc(tr('sem'))}
+                </div>`;
+
+            if (ctx.mode === 'split') {
+                const used = ctx.rows.reduce((a, r) => a + Number(r.credits || 0), 0);
+                const over = used > s.credits + 0.01;
+                const pct = Math.min(100, Math.round((used / s.credits) * 100));
+                const takenIds = new Set(ctx.rows.map((r) => Number(r.teacher_id)));
+                const availStaff = state.teachers.filter((t) => !t.is_vacancy && !takenIds.has(t.id));
+                const availVac = state.teachers.filter((t) => t.is_vacancy && !takenIds.has(t.id));
+
+                sheetBody.innerHTML = headHtml + `
+                    <div class="segmented">
+                        <button data-action="sheet-mode" data-mode="quick">${esc(tr('mode_quick'))}</button>
+                        <button class="active" data-action="sheet-mode" data-mode="split">${esc(tr('mode_split'))}</button>
+                    </div>
+                    <div class="row-between t-sm fw-6 num">
+                        <span>${esc(tr('split_bar'))}</span>
+                        <span class="${over ? 'c-err' : 'c-ok'}">${fmt(used)} ${esc(tr('split_of'))} ${fmt(s.credits)} ${esc(tr('cr'))}</span>
+                    </div>
+                    <div class="meter" style="margin-bottom:10px;"><span style="width:${pct}%;background:${over ? 'var(--err)' : 'var(--accent)'};"></span></div>
+                    <div style="display:flex;gap:6px;margin-bottom:10px;">
+                        <button class="chip" data-action="split-preset" data-parts="2">${esc(tr('split_preset_2'))}</button>
+                        <button class="chip" data-action="split-preset" data-parts="3">${esc(tr('split_preset_3'))}</button>
+                        <button class="chip" data-action="split-fill">${esc(tr('split_fill'))}</button>
+                    </div>
+                    ${ctx.rows.map((r, i) => `
+                        <div class="split-row">
+                            <div style="min-width:0;flex:1;">
+                                <div class="t-md" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.short_name)}</div>
+                                <div class="t-xs muted num">${Math.round(r.credits * 30)} ${esc(tr('hr'))}</div>
+                            </div>
+                            <div class="stepper num">
+                                <button data-action="split-step" data-idx="${i}" data-delta="-0.5">−</button>
+                                <input type="number" step="0.5" min="0.5" max="${s.credits}" value="${r.credits}" data-action="split-input" data-idx="${i}">
+                                <button data-action="split-step" data-idx="${i}" data-delta="0.5">+</button>
+                            </div>
+                            <button class="btn btn-danger btn-xs" data-action="split-rm" data-idx="${i}">✕</button>
+                        </div>`).join('')}
+                    ${availStaff.length ? `
+                        <div class="form-lbl" style="margin-top:8px;">${esc(tr('split_add'))}</div>
+                        <div class="picker-list" style="margin-bottom:10px;">
+                            ${availStaff.map((t) => `
+                                <button type="button" class="picker-item" data-action="split-add-btn" data-tid="${t.id}">
+                                    <span>${esc(t.short_name)}</span>
+                                    <span class="t-xs muted num">${fmt(t.year)}/${fmt(t.target)} ${esc(tr('cr'))}</span>
+                                </button>`).join('')}
+                        </div>` : ''}
+                    ${availVac.length ? `
+                        <div class="form-lbl" style="margin-top:6px;">${esc(tr('vac_section_title'))}</div>
+                        <div class="picker-list" style="margin-bottom:12px;">
+                            ${availVac.map((t) => `
+                                <button type="button" class="picker-item" data-action="split-add-btn" data-tid="${t.id}">
+                                    <span>${esc(t.short_name)}</span>
+                                    <span class="t-xs muted num">${fmt(t.year)}/${fmt(t.target)} ${esc(tr('cr'))}</span>
+                                </button>`).join('')}
+                        </div>` : ''}
+                    <button class="btn btn-primary btn-block" ${over ? 'disabled style="opacity:0.45;"' : ''} data-action="split-save">
+                        ${esc(tr('split_save'))}
+                    </button>`;
+                return;
+            }
+
+            const assignedIds = new Set(s.allocations.map((a) => a.teacher_id));
+            const replaceTarget = s.allocations.find((a) => a.teacher_id === ctx.replaceTid);
+            const actionLabel = replaceTarget ? tr('replace_btn') : (s.allocations.length ? tr('add_to_stream') : tr('assign_1tap'));
+
+            const allocBar = s.allocations.length ? `
+                <div id="sheetAllocBar" class="card" style="background:var(--bg);padding:10px 12px;margin-bottom:12px;">
+                    <div class="row-between" style="margin-bottom:6px;">
+                        <span class="t-xs fw-7 muted" style="text-transform:uppercase;">${esc(tr('current_alloc'))} (${s.allocations.length})</span>
+                        <button class="link-btn c-err t-xs" data-action="clear-stream">${esc(tr('clear_all'))}</button>
+                    </div>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                        ${s.allocations.map((a) => `
+                            <span class="teacher-chip ${ctx.replaceTid === a.teacher_id ? 'vacancy' : ''}" data-action="pick-replace-target" data-tid="${a.teacher_id}" style="cursor:pointer;">
+                                ${esc(a.short_name)} · ${fmt(a.credits)} ${esc(tr('cr'))}
+                                <strong data-action="remove-one-share" data-tid="${a.teacher_id}" class="c-err" style="margin-left:4px;padding:0 2px;">✕</strong>
+                            </span>`).join('')}
+                    </div>
+                    ${replaceTarget ? `<div class="t-xs muted" style="margin-top:6px;">${esc(tr('replace_who'))} <strong>${esc(replaceTarget.short_name)}</strong></div>` : ''}
+                </div>` : '';
+
+            const topHtml = (ctx.top || []).filter((c) => !c.is_vacancy).map((c) => {
+                const cls = c.score >= 75 ? '' : (c.score >= 50 ? 'mid' : 'low');
+                const inStream = assignedIds.has(c.teacher_id);
+                return `
+                <div class="cand-row">
+                    <div class="score-ring ${cls} num">${c.score}%</div>
+                    <div style="flex:1;min-width:0;">
+                        <div class="t-md">${esc(c.short_name)}</div>
+                        <div class="t-xs muted num">${c.reasons.map(reasonText).filter(Boolean).join(' · ')}</div>
+                    </div>
+                    ${inStream
+                        ? `<button class="btn btn-ok btn-sm" data-action="remove-one-share" data-tid="${c.teacher_id}">${esc(tr('in_stream'))}</button>`
+                        : `<button class="btn btn-primary btn-sm" data-action="quick-assign" data-tid="${c.teacher_id}">${esc(actionLabel)}</button>`}
+                </div>`;
+            }).join('');
+
+            sheetBody.innerHTML = headHtml + `
+                <div class="segmented">
+                    <button class="active" data-action="sheet-mode" data-mode="quick">${esc(tr('mode_quick'))}</button>
+                    <button data-action="sheet-mode" data-mode="split">${esc(tr('mode_split'))}</button>
+                </div>
+                ${allocBar}
+                ${topHtml ? `<div class="t-xs fw-7 muted" style="margin-bottom:7px;">${esc(tr('top3_title'))}</div>${topHtml}` : ''}
+                <div class="t-xs fw-7 muted" style="margin:12px 0 7px;">${esc(tr('all_teachers'))}</div>
+                <input class="field-input" style="margin-bottom:8px;" placeholder="${esc(tr('search_teachers'))}" value="${esc(ctx.q || '')}" data-action="sheet-search">
+                <div id="sheetAllTeachersList">
+                    ${renderSheetCandidatesHtml(ctx)}
+                </div>`;
+            return;
+        }
+
+        if (ctx.type === 'teacher') {
+            const t = ctx.teacher;
+            const canEdit = state.perms.has('assign');
+            sheetBody.innerHTML = `
+                <div class="row-start">
+                    <div>
+                        <div class="t-lg">${esc(t.full_name)}</div>
+                        <div class="t-sm muted" style="margin:2px 0 10px;">${esc(t.position)} · ${esc(t.degree)} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                    </div>
+                    ${canEdit ? `<button class="link-btn t-sm" data-action="edit-teacher" data-id="${t.id}">${esc(tr('edit_btn'))}</button>` : ''}
+                </div>
+                ${canEdit && t.is_vacancy && !t.is_pool ? `
+                    <button class="btn btn-ok btn-block" style="margin-bottom:10px;" data-action="hire-vacancy" data-id="${t.id}">
+                        ${esc(tr('hire_on_vac_btn'))}
+                    </button>` : ''}
+                <div class="kpi-grid num">
+                    <div class="kpi-box"><div class="kpi-val">${fmt(t.sem1)}</div><div class="kpi-lbl">I ${esc(tr('sem'))}</div></div>
+                    <div class="kpi-box"><div class="kpi-val">${fmt(t.sem2)}</div><div class="kpi-lbl">II ${esc(tr('sem'))}</div></div>
+                    <div class="kpi-box"><div class="kpi-val">${fmt(t.year)}/${fmt(t.target)}</div><div class="kpi-lbl">${t.percent}%</div></div>
+                </div>
+                <button class="btn btn-ghost btn-block" style="margin-bottom:12px;" data-action="preview-form2" data-id="${t.id}">
+                    ${esc(tr('open_f2_a4'))}
+                </button>
+                ${ctx.streams.map((s) => `
+                    <div class="cand-row" ${canEdit ? `data-action="jump-stream" data-id="${s.id}" style="cursor:pointer;"` : ''}>
+                        <div style="min-width:0;flex:1;">
+                            <div class="t-md">${esc(s.discipline)}</div>
+                            <div class="t-xs muted">${esc(s.groups)} · ${s.semester} ${esc(tr('sem'))}</div>
+                        </div>
+                        <span class="pill pill-lec num">${fmt(s.my_credits)} ${esc(tr('cr'))}</span>
+                    </div>`).join('')}`;
+            return;
+        }
+
+        if (ctx.type === 'teacher-form') {
+            const f = ctx.form;
+            const norm = state.department.norm_credits || 65;
+            const positions = ['Профессор', 'Доцент', 'Старший преподаватель', 'Преподаватель', 'Ассистент', 'Заведующий кафедрой'];
+            const degrees = ['Магистр', 'PhD', 'к.т.н.', 'д.т.н.', 'Без степени'];
+            const activePos = positions.find((p) => (f.position_ru || '').includes(p)) || positions[3];
+            const activeDeg = degrees.find((d) => (f.degree_ru || '').includes(d)) || degrees[0];
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:10px;">
+                    ${esc(ctx.hire ? tr('t_form_hire') : (f.id ? tr('t_form_edit') : tr('t_form_new')))}
+                </div>
+                ${!ctx.hire ? `
+                <div class="segmented">
+                    <button type="button" class="${!f.is_vacancy ? 'active' : ''}" data-action="tf-vac-toggle" data-vac="0">${esc(tr('t_type_staff'))}</button>
+                    <button type="button" class="${f.is_vacancy ? 'active' : ''}" data-action="tf-vac-toggle" data-vac="1">${esc(tr('t_type_vac'))}</button>
+                </div>` : ''}
+                <div class="form-group">
+                    <label class="form-lbl">${esc(f.is_vacancy ? tr('lbl_vac_name') : tr('lbl_fio'))}</label>
+                    <input id="tfFullName" class="field-input" value="${esc(f.full_name)}" placeholder="${esc(f.is_vacancy ? tr('ph_vac_name') : tr('ph_fio'))}">
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_pos'))}</label>
+                    <div class="choice-pills">
+                        ${positions.map((p) => `
+                            <button type="button" class="choice-pill ${activePos === p ? 'active' : ''}" data-action="tf-pick" data-field="position_ru" data-val="${esc(p)}">${esc(p)}</button>`).join('')}
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_deg'))}</label>
+                    <div class="choice-pills">
+                        ${degrees.map((d) => `
+                            <button type="button" class="choice-pill ${activeDeg === d ? 'active' : ''}" data-action="tf-pick" data-field="degree_ru" data-val="${esc(d)}">${esc(d)}</button>`).join('')}
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_rate'))}</label>
+                    <div class="choice-pills num">
+                        ${[0.25, 0.5, 0.75, 1.0, 1.25, 1.5].map((r) => `
+                            <button type="button" class="choice-pill ${Number(f.rate) === r ? 'active' : ''}" data-action="tf-pick" data-field="rate" data-val="${r}" data-norm="${norm}">${r}</button>`).join('')}
+                    </div>
+                </div>
+                <div class="form-grid-2">
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_target'))}</label>
+                        <input id="tfTarget" type="number" step="0.5" class="field-input num" value="${f.target}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_comp'))}</label>
+                        <input id="tfComp" class="field-input" value="${esc(f.competencies)}" placeholder="${esc(tr('ph_comp'))}">
+                    </div>
+                </div>
+                ${!f.is_vacancy ? `
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_role'))}</label>
+                    <div class="segmented compact">
+                        ${['teacher', 'viewer', 'admin'].map((r) => `
+                            <button type="button" class="${(f.role || 'teacher') === r ? 'active' : ''}" data-action="tf-pick" data-field="role" data-val="${r}">${esc(roleName(r))}</button>`).join('')}
+                    </div>
+                </div>` : ''}
+                <button class="btn btn-primary btn-block" data-action="save-teacher-form">${esc(tr('save_btn'))}</button>
+                ${f.id && !ctx.hire ? `
+                    <button class="btn btn-danger btn-block" style="margin-top:8px;" data-action="del-teacher" data-id="${f.id}" data-armed="${ctx.confirmDel ? '1' : '0'}">
+                        ${esc(ctx.confirmDel ? tr('confirm_del_btn') : tr('delete_btn'))}
+                    </button>` : ''}`;
+            return;
+        }
+
+        if (ctx.type === 'stream-form') {
+            const f = ctx.form;
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:10px;">${esc(f.id ? tr('s_form_edit') : tr('s_form_new'))}</div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_disc_ru'))}</label>
+                    <input id="sfDiscRu" class="field-input" value="${esc(f.discipline_ru)}" placeholder="Компьютерные сети">
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_disc_kk'))}</label>
+                    <input id="sfDiscKk" class="field-input" value="${esc(f.discipline_kk)}" placeholder="Компьютерлік желілер">
+                </div>
+                <div class="form-grid-2">
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_groups'))}</label>
+                        <input id="sfGroups" class="field-input" value="${esc(f.groups)}" placeholder="ВТ-21, ИС-21">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_students'))}</label>
+                        <input id="sfStudents" type="number" class="field-input num" value="${f.students}">
+                    </div>
+                </div>
+                <div class="form-grid-2">
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_credits'))}</label>
+                        <input id="sfCredits" type="number" step="0.5" min="0.5" class="field-input num" value="${f.credits}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_sem'))}</label>
+                        <div class="segmented compact">
+                            <button type="button" class="${Number(f.semester) === 1 ? 'active' : ''}" data-action="sf-pick" data-field="semester" data-val="1">1 ${esc(tr('sem'))}</button>
+                            <button type="button" class="${Number(f.semester) === 2 ? 'active' : ''}" data-action="sf-pick" data-field="semester" data-val="2">2 ${esc(tr('sem'))}</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="form-grid-2">
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_kind'))}</label>
+                        <div class="segmented compact">
+                            <button type="button" class="${f.with_lecture ? 'active' : ''}" data-action="sf-pick" data-field="with_lecture" data-val="1">${esc(tr('lec_badge'))}</button>
+                            <button type="button" class="${!f.with_lecture ? 'active' : ''}" data-action="sf-pick" data-field="with_lecture" data-val="0">${esc(tr('lab_badge'))}</button>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_level'))}</label>
+                        <div class="segmented compact">
+                            <button type="button" class="${Number(f.level) === 0 ? 'active' : ''}" data-action="sf-pick" data-field="level" data-val="0">${esc(tr('lvl_bach'))}</button>
+                            <button type="button" class="${Number(f.level) >= 1 ? 'active' : ''}" data-action="sf-pick" data-field="level" data-val="1">${esc(tr('lvl_mag'))}</button>
+                        </div>
+                    </div>
+                </div>
+                <button class="btn btn-primary btn-block" data-action="save-stream-form">${esc(tr('save_btn'))}</button>
+                ${f.id ? `
+                    <button class="btn btn-danger btn-block" style="margin-top:8px;" data-action="del-stream" data-id="${f.id}" data-armed="${ctx.confirmDel ? '1' : '0'}">
+                        ${esc(ctx.confirmDel ? tr('confirm_del_btn') : tr('delete_btn'))}
+                    </button>` : ''}`;
+            return;
+        }
+
+        if (ctx.type === 'role-picker') {
+            const u = ctx.user;
+            const cleanName = (u.teacher_short_name || u.full_name || '').replace(/\s*\(.*?\)\s*/g, '');
+            const roles = ['teacher', 'viewer', 'admin'];
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:4px;">${esc(cleanName)}</div>
+                <div class="t-xs muted" style="margin-bottom:12px;">${esc(tr('lbl_role'))}</div>
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                    ${roles.map((r) => `
+                        <button type="button" class="btn ${u.role === r ? 'btn-primary' : 'btn-ghost'} btn-block" style="justify-content:space-between;" data-action="set-user-role" data-uid="${u.id}" data-role="${r}">
+                            <span>${esc(roleName(r, true))}</span>
+                            ${u.role === r ? '<span>✓</span>' : ''}
+                        </button>`).join('')}
+                </div>`;
+            return;
+        }
+
+        if (ctx.type === 'user-form') {
+            const uf = ctx.form || (ctx.form = { full_name: '', role: 'viewer', teacher_id: null });
+            const staffList = (state.teachers || []).filter((t) => !t.is_vacancy);
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:10px;">${esc(tr('u_form_new'))}</div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_fio'))}</label>
+                    <input id="ufName" class="field-input" value="${esc(uf.full_name)}" placeholder="${esc(tr('ph_fio'))}">
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_role'))}</label>
+                    <div class="segmented compact">
+                        ${['viewer', 'teacher', 'admin'].map((r) => `
+                            <button type="button" class="${uf.role === r ? 'active' : ''}" data-action="uf-pick-role" data-val="${r}">${esc(roleName(r))}</button>`).join('')}
+                    </div>
+                </div>
+                ${uf.role === 'teacher' ? `
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_link_teacher'))}</label>
+                    <div class="picker-list">
+                        <button type="button" class="picker-item ${!uf.teacher_id ? 'active' : ''}" data-action="uf-pick-teacher" data-tid="">
+                            <span>${esc(tr('link_teacher_auto'))}</span>
+                            ${!uf.teacher_id ? '<span>✓</span>' : ''}
+                        </button>
+                        ${staffList.map((t) => `
+                            <button type="button" class="picker-item ${uf.teacher_id === t.id ? 'active' : ''}" data-action="uf-pick-teacher" data-tid="${t.id}">
+                                <span>${esc(t.full_name)}</span>
+                                ${uf.teacher_id === t.id ? '<span>✓</span>' : ''}
+                            </button>`).join('')}
+                    </div>
+                </div>` : ''}
+                <button class="btn btn-primary btn-block" data-action="save-user-form">${esc(tr('save_btn'))}</button>`;
+            return;
+        }
+
+        if (ctx.type === 'dept-form') {
+            const d = state.department;
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:10px;">${esc(tr('dept_title'))}</div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_dept_ru'))}</label>
+                    <input id="dfNameRu" class="field-input" value="${esc(d.name_ru)}">
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_dept_kk'))}</label>
+                    <input id="dfNameKk" class="field-input" value="${esc(d.name_kk)}">
+                </div>
+                <div class="form-grid-2">
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_acad_year'))}</label>
+                        <input id="dfYear" class="field-input num" value="${esc(d.academic_year)}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_base_norm'))}</label>
+                        <input id="dfNorm" type="number" step="1" class="field-input num" value="${d.norm_credits}">
+                    </div>
+                </div>
+                <button class="btn btn-primary btn-block" data-action="save-dept-form">${esc(tr('save_btn'))}</button>`;
+            return;
+        }
+
+        if (ctx.type === 'bulk') {
+            const selected = state.streams.filter((s) => state.bulkIds.has(s.id));
+            const sumCr = selected.reduce((a, s) => a + s.credits, 0);
+            const staffSorted = state.teachers.filter((t) => !t.is_vacancy).sort((a, b) => b.free - a.free);
+            const vacSorted = state.teachers.filter((t) => t.is_vacancy).sort((a, b) => (Number(!!a.is_pool) - Number(!!b.is_pool)) || (b.free - a.free));
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:4px;">${esc(tr('bulk_assign_btn'))} (${selected.length})</div>
+                <div class="t-sm muted num" style="margin-bottom:12px;">Σ <strong>${fmt(sumCr)} ${esc(tr('cr'))}</strong> (${Math.round(sumCr * 30)} ${esc(tr('hr'))})</div>
+                <div class="t-xs fw-7 muted" style="margin-bottom:7px;">${esc(tr('all_teachers'))}</div>
+                ${staffSorted.map((t) => `
+                    <div class="cand-row">
+                        <div>
+                            <div class="t-md">${esc(t.short_name)}</div>
+                            <div class="t-xs muted num">${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))} (${t.free >= 0 ? '+' : ''}${fmt(t.free)} ${esc(tr('free_rem'))})</div>
+                        </div>
+                        <button class="btn btn-primary btn-sm" data-action="exec-bulk" data-tid="${t.id}">${esc(tr('assign_1tap'))}</button>
+                    </div>`).join('')}
+                ${vacSorted.length ? `
+                    <div class="t-xs fw-7 muted" style="margin:14px 0 7px;">${esc(tr('vac_section_title'))}</div>
+                    ${vacSorted.map((t) => `
+                        <div class="cand-row">
+                            <div>
+                                <div class="t-md" style="display:flex;align-items:center;gap:6px;">
+                                    <span>${esc(t.short_name)}</span>
+                                    <span class="pill ${t.is_pool ? 'pill-mag' : 'pill-vac'}">${esc(t.is_pool ? tr('pool_badge') : tr('vac_badge'))}</span>
+                                </div>
+                                <div class="t-xs muted num">${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))} (${t.free >= 0 ? '+' : ''}${fmt(t.free)} ${esc(tr('free_rem'))})</div>
+                            </div>
+                            <button class="btn btn-ghost btn-sm" data-action="exec-bulk" data-tid="${t.id}">${esc(tr('assign_vac_btn'))}</button>
+                        </div>`).join('')}` : ''}`;
+            return;
+        }
+
+        if (ctx.type === 'note') {
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:10px;">${esc(tr('my_note_btn'))}</div>
+                <textarea id="teacherNoteText" rows="4" class="field-input" placeholder="${esc(tr('my_note_ph'))}" style="margin-bottom:10px;"></textarea>
+                <button class="btn btn-primary btn-block" data-action="submit-note">${esc(tr('my_send'))}</button>`;
+        }
+    }
+
+    function renderSheet() {
+        const ctx = state.sheetCtx;
+        if (!ctx) return;
+        const prevScroll = sheetBody ? sheetBody.scrollTop : 0;
+        const allocBefore = sheetBody?.querySelector('#sheetAllocBar');
+        const hBefore = allocBefore ? allocBefore.offsetHeight : 0;
+
+        _doRenderSheet(ctx);
+
+        if (sheetBody) {
+            if (prevScroll > 5) {
+                const allocAfter = sheetBody.querySelector('#sheetAllocBar');
+                const hAfter = allocAfter ? allocAfter.offsetHeight : 0;
+                const delta = hAfter - hBefore;
+                sheetBody.scrollTop = Math.max(0, prevScroll + delta);
+            } else {
+                sheetBody.scrollTop = 0;
+            }
+        }
+    }
+
+    function showToast(msg, undoSnap = null) {
+        state.lastUndo = undoSnap;
+        const el = document.getElementById('toastPill');
+        el.innerHTML = `<span>${esc(msg)}</span>${undoSnap ? `<button class="toast-undo" data-action="undo">${esc(tr('undo'))}</button>` : ''}`;
+        el.classList.add('show');
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => el.classList.remove('show'), undoSnap ? 6000 : 2500);
+    }
+
+    async function loadInbox() {
+        const d = await api('/api/tma/inbox');
+        state.inboxItems = d.items || [];
+        renderMain();
+    }
+
+    async function loadUsers() {
+        const d = await api('/api/tma/users');
+        state.usersList = d.users || [];
+        renderMain();
+    }
+
+    function downloadExternal(url, filename) {
+        const abs = new URL(url, location.origin).href;
+        if (tg?.downloadFile && INIT_DATA) {
+            try { tg.downloadFile({ url: abs, file_name: filename }); return; } catch (_) {}
+        }
+        if (tg?.openLink && INIT_DATA) tg.openLink(abs);
+        else {
+            const a = document.createElement('a');
+            a.href = abs;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+        }
+    }
+
+    document.addEventListener('click', async (e) => {
+        const langBtn = e.target.closest('[data-lang]');
+        if (langBtn) {
+            haptic.select();
+            const d = await api('/api/tma/lang', { method: 'POST', body: { lang: langBtn.dataset.lang } });
+            state.inboxItems = null;
+            applyBootstrap(d);
+            return;
+        }
+
+        if (e.target === backdropEl) { closeSheet(); return; }
+
+        if (e.target.closest('#identityPill') && state.devCanSwitch) {
+            haptic.tap();
+            const d = await api('/api/tma/dev-login', { method: 'POST', body: { user_id: 0 } });
+            applyBootstrap(d);
+            return;
+        }
+
+        const actEl = e.target.closest('[data-action]');
+        if (!actEl) return;
+        const act = actEl.dataset.action;
+
+        try {
+            if (act === 'switch-tab') {
+                haptic.select();
+                state.tab = actEl.dataset.tab;
+                state.search = '';
+                renderAll();
+                document.getElementById('appScroll')?.scrollTo({ top: 0 });
+            } else if (act === 'stream-status') {
+                haptic.select();
+                state.streamStatus = actEl.dataset.val;
+                renderAll();
+            } else if (act === 'stream-chip') {
+                haptic.select();
+                const val = actEl.dataset.val;
+                state.streamChip = state.streamChip === val ? '' : val;
+                renderAll();
+            } else if (act === 'stream-filter') {
+                haptic.select();
+                state.streamStatus = actEl.dataset.val;
+                renderAll();
+            } else if (act === 'teacher-filter') {
+                haptic.select();
+                state.teacherFilter = actEl.dataset.val;
+                renderAll();
+            } else if (act === 'toggle-bulk') {
+                haptic.tap();
+                state.bulkMode = !state.bulkMode;
+                state.bulkIds.clear();
+                renderAll();
+            } else if (act === 'bulk-select-visible') {
+                haptic.select();
+                const vis = filteredStreams();
+                const allSel = vis.every((s) => state.bulkIds.has(s.id));
+                vis.forEach((s) => { if (allSel) state.bulkIds.delete(s.id); else state.bulkIds.add(s.id); });
+                renderAll();
+            } else if (act === 'open-stream') {
+                const id = Number(actEl.dataset.id);
+                if (state.bulkMode) {
+                    haptic.select();
+                    if (state.bulkIds.has(id)) state.bulkIds.delete(id);
+                    else state.bulkIds.add(id);
+                    renderMain();
+                    renderBulkBar();
+                    return;
+                }
+                if (!state.perms.has('assign')) return;
+                haptic.tap();
+                const d = await api(`/api/tma/stream/${id}/candidates`);
+                openSheet({
+                    type: 'stream',
+                    mode: 'quick',
+                    stream: d.stream,
+                    top: d.top,
+                    all: d.all,
+                    replaceTid: null,
+                    rows: d.stream.allocations.map((a) => ({ ...a })),
+                    q: '',
+                });
+            } else if (act === 'open-stream-form') {
+                haptic.tap();
+                openSheet({
+                    type: 'stream-form',
+                    form: { id: null, discipline_ru: '', discipline_kk: '', groups: '', students: 25, credits: 5, semester: 1, with_lecture: true, level: 0 },
+                });
+            } else if (act === 'edit-current-stream') {
+                haptic.tap();
+                const s = state.sheetCtx.stream;
+                openSheet({
+                    type: 'stream-form',
+                    form: {
+                        id: s.id,
+                        discipline_ru: s.discipline_ru || s.discipline,
+                        discipline_kk: s.discipline_kk || s.discipline,
+                        groups: s.groups,
+                        students: s.students || 25,
+                        credits: s.credits,
+                        semester: s.semester,
+                        with_lecture: s.with_lecture,
+                        level: s.level,
+                    },
+                });
+            } else if (act === 'sf-pick') {
+                haptic.select();
+                const f = state.sheetCtx.form;
+                f.discipline_ru = document.getElementById('sfDiscRu')?.value ?? f.discipline_ru;
+                f.discipline_kk = document.getElementById('sfDiscKk')?.value ?? f.discipline_kk;
+                f.groups = document.getElementById('sfGroups')?.value ?? f.groups;
+                f.students = Number(document.getElementById('sfStudents')?.value) || f.students;
+                f.credits = Number(document.getElementById('sfCredits')?.value) || f.credits;
+                const fld = actEl.dataset.field;
+                if (fld === 'semester') f.semester = Number(actEl.dataset.val) || 1;
+                else if (fld === 'with_lecture') f.with_lecture = actEl.dataset.val === '1';
+                else if (fld === 'level') f.level = Number(actEl.dataset.val) || 0;
+                renderSheet();
+            } else if (act === 'save-stream-form') {
+                haptic.tap('medium');
+                const f = state.sheetCtx.form;
+                const payload = {
+                    discipline_ru: document.getElementById('sfDiscRu').value,
+                    discipline_kk: document.getElementById('sfDiscKk').value,
+                    groups: document.getElementById('sfGroups').value,
+                    students: Number(document.getElementById('sfStudents').value) || 25,
+                    credits: Number(document.getElementById('sfCredits').value) || 5,
+                    semester: Number(f.semester) || 1,
+                    with_lecture: Boolean(f.with_lecture),
+                    level: Number(f.level) || 0,
+                };
+                const url = f.id ? `/api/tma/streams/${f.id}` : '/api/tma/streams';
+                const d = await api(url, { method: 'POST', body: payload });
+                haptic.ok();
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('saved'));
+            } else if (act === 'del-stream') {
+                if (actEl.dataset.armed !== '1') {
+                    haptic.select();
+                    state.sheetCtx.confirmDel = true;
+                    renderSheet();
+                    return;
+                }
+                haptic.tap('medium');
+                const d = await api(`/api/tma/streams/${actEl.dataset.id}`, { method: 'DELETE' });
+                haptic.ok();
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('deleted'));
+            } else if (act === 'open-teacher-form') {
+                haptic.tap();
+                const norm = state.department.norm_credits || 65;
+                openSheet({
+                    type: 'teacher-form',
+                    hire: false,
+                    form: {
+                        id: null, full_name: '', position_ru: 'Старший преподаватель', degree_ru: 'Магистр',
+                        rate: 1.0, target: norm, competencies: '', is_vacancy: false, role: 'teacher',
+                    },
+                });
+            } else if (act === 'edit-teacher' || act === 'hire-vacancy') {
+                haptic.tap();
+                const hire = act === 'hire-vacancy';
+                const t = state.teachers.find((x) => x.id === Number(actEl.dataset.id));
+                if (!t) return;
+                openSheet({
+                    type: 'teacher-form',
+                    hire,
+                    confirmDel: false,
+                    form: {
+                        id: t.id,
+                        full_name: hire ? '' : t.full_name,
+                        position_ru: t.position_ru || t.position,
+                        degree_ru: t.degree_ru || t.degree,
+                        rate: t.rate,
+                        target: t.target,
+                        competencies: t.competencies || '',
+                        is_vacancy: hire ? false : t.is_vacancy,
+                        role: 'teacher',
+                    },
+                });
+            } else if (act === 'tf-vac-toggle') {
+                haptic.select();
+                const f = state.sheetCtx.form;
+                f.full_name = document.getElementById('tfFullName')?.value || '';
+                f.target = Number(document.getElementById('tfTarget')?.value) || f.target;
+                f.competencies = document.getElementById('tfComp')?.value ?? f.competencies;
+                f.is_vacancy = actEl.dataset.vac === '1';
+                renderSheet();
+            } else if (act === 'tf-pick') {
+                haptic.select();
+                const f = state.sheetCtx.form;
+                f.full_name = document.getElementById('tfFullName')?.value ?? f.full_name;
+                f.target = Number(document.getElementById('tfTarget')?.value) || f.target;
+                f.competencies = document.getElementById('tfComp')?.value ?? f.competencies;
+                const fld = actEl.dataset.field;
+                if (fld === 'rate') {
+                    const r = Number(actEl.dataset.val) || 1.0;
+                    const norm = Number(actEl.dataset.norm) || (state.department.norm_credits || 65);
+                    f.rate = r;
+                    f.target = Math.round(r * norm * 10) / 10;
+                } else {
+                    f[fld] = actEl.dataset.val;
+                }
+                renderSheet();
+            } else if (act === 'save-teacher-form') {
+                haptic.tap('medium');
+                const f = state.sheetCtx.form;
+                const payload = {
+                    full_name: document.getElementById('tfFullName').value,
+                    position: f.position_ru || 'Преподаватель',
+                    degree: f.degree_ru || 'Магистр',
+                    rate: Number(f.rate) || 1.0,
+                    target: Number(document.getElementById('tfTarget').value) || 65,
+                    competencies: document.getElementById('tfComp').value,
+                    is_vacancy: f.is_vacancy,
+                    role: f.role || 'teacher',
+                };
+                const url = f.id ? `/api/tma/teachers/${f.id}` : '/api/tma/teachers';
+                const d = await api(url, { method: 'POST', body: payload });
+                haptic.ok();
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('saved'));
+            } else if (act === 'del-teacher') {
+                if (actEl.dataset.armed !== '1') {
+                    haptic.select();
+                    state.sheetCtx.confirmDel = true;
+                    renderSheet();
+                    return;
+                }
+                haptic.tap('medium');
+                const d = await api(`/api/tma/teachers/${actEl.dataset.id}`, { method: 'DELETE' });
+                haptic.ok();
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('deleted'));
+            } else if (act === 'pick-user-role') {
+                haptic.tap();
+                const uid = Number(actEl.dataset.uid);
+                const u = (state.usersList || []).find((x) => x.id === uid);
+                if (u) openSheet({ type: 'role-picker', user: u });
+            } else if (act === 'set-user-role') {
+                haptic.select();
+                const uid = Number(actEl.dataset.uid);
+                const role = actEl.dataset.role;
+                try {
+                    const d = await api(`/api/tma/users/${uid}/role`, {
+                        method: 'POST',
+                        body: { role },
+                    });
+                    state.usersList = d.users;
+                    closeSheet();
+                    renderMain();
+                    showToast(tr('saved'));
+                } catch (err) {
+                    haptic.err();
+                    showToast(err.code === 'last_admin' ? tr('err_last_admin') : tr('err_generic'));
+                }
+            } else if (act === 'open-user-form') {
+                haptic.tap();
+                openSheet({ type: 'user-form', form: { full_name: '', role: 'viewer', teacher_id: null } });
+            } else if (act === 'uf-pick-role') {
+                haptic.select();
+                const uf = state.sheetCtx.form;
+                uf.full_name = document.getElementById('ufName')?.value ?? uf.full_name;
+                uf.role = actEl.dataset.val;
+                renderSheet();
+            } else if (act === 'uf-pick-teacher') {
+                haptic.select();
+                const uf = state.sheetCtx.form;
+                uf.full_name = document.getElementById('ufName')?.value ?? uf.full_name;
+                uf.teacher_id = actEl.dataset.tid ? Number(actEl.dataset.tid) : null;
+                if (uf.teacher_id && !uf.full_name.trim()) {
+                    const t = (state.teachers || []).find((x) => x.id === uf.teacher_id);
+                    if (t) uf.full_name = t.full_name;
+                }
+                renderSheet();
+            } else if (act === 'save-user-form') {
+                haptic.tap('medium');
+                const uf = state.sheetCtx.form || {};
+                const fullName = document.getElementById('ufName')?.value || uf.full_name || '';
+                const role = uf.role || 'viewer';
+                const tid = role === 'teacher' ? (uf.teacher_id || null) : null;
+                const d = await api('/api/tma/users', {
+                    method: 'POST',
+                    body: { full_name: fullName, role, teacher_id: tid },
+                });
+                haptic.ok();
+                state.usersList = d.users;
+                closeSheet();
+                renderMain();
+                showToast(tr('saved'));
+            } else if (act === 'del-user') {
+                haptic.tap('medium');
+                const d = await api(`/api/tma/users/${actEl.dataset.id}`, { method: 'DELETE' });
+                state.usersList = d.users;
+                renderMain();
+                showToast(tr('deleted'));
+            } else if (act === 'open-dept-sheet') {
+                haptic.tap();
+                openSheet({ type: 'dept-form' });
+            } else if (act === 'save-dept-form') {
+                haptic.tap('medium');
+                const d = await api('/api/tma/department', {
+                    method: 'POST',
+                    body: {
+                        name_ru: document.getElementById('dfNameRu').value,
+                        name_kk: document.getElementById('dfNameKk').value,
+                        academic_year: document.getElementById('dfYear').value,
+                        norm_credits: Number(document.getElementById('dfNorm').value) || 65,
+                    },
+                });
+                haptic.ok();
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('saved'));
+            } else if (act === 'sheet-mode') {
+                haptic.select();
+                state.sheetCtx.mode = actEl.dataset.mode;
+                if (state.sheetCtx.mode === 'split' && !state.sheetCtx.rows.length && state.sheetCtx.top[0]) {
+                    const top0 = state.sheetCtx.top[0];
+                    state.sheetCtx.rows = [{ teacher_id: top0.teacher_id, short_name: top0.short_name, credits: state.sheetCtx.stream.credits }];
+                }
+                renderSheet();
+            } else if (act === 'pick-replace-target') {
+                if (e.target.dataset.action === 'remove-one-share') return;
+                haptic.select();
+                const clickedTid = Number(actEl.dataset.tid);
+                state.sheetCtx.replaceTid = state.sheetCtx.replaceTid === clickedTid ? null : clickedTid;
+                renderSheet();
+            } else if (act === 'remove-one-share') {
+                e.stopPropagation();
+                haptic.tap('medium');
+                const tid = Number(actEl.dataset.tid);
+                const s = state.sheetCtx.stream;
+                const next = s.allocations.filter((a) => a.teacher_id !== tid);
+                if (actEl.tagName === 'BUTTON') {
+                    actEl.className = 'btn btn-ghost btn-sm';
+                    actEl.dataset.action = 'quick-assign';
+                    actEl.textContent = tr('add_to_stream');
+                    actEl.disabled = true;
+                }
+                try {
+                    const d = await api('/api/tma/allocations', { method: 'POST', body: { item_id: s.id, allocations: next } });
+                    haptic.ok();
+                    applyBootstrap(d);
+                    const cands = await api(`/api/tma/stream/${s.id}/candidates`);
+                    if (state.sheetOpen && state.sheetCtx?.type === 'stream') {
+                        state.sheetCtx.stream = cands.stream;
+                        if (state.sheetCtx.top) {
+                            const byId = new Map((cands.all || []).map((c) => [c.teacher_id, c]));
+                            state.sheetCtx.top = state.sheetCtx.top.map((old) => byId.get(old.teacher_id) || old);
+                        } else {
+                            state.sheetCtx.top = cands.top;
+                        }
+                        state.sheetCtx.all = cands.all;
+                        state.sheetCtx.rows = cands.stream.allocations.map((a) => ({ ...a }));
+                        state.sheetCtx.replaceTid = null;
+                        renderSheet();
+                    }
+                } catch (err) {
+                    if (actEl.tagName === 'BUTTON') {
+                        actEl.disabled = false;
+                        actEl.className = 'btn btn-ok btn-sm';
+                        actEl.dataset.action = 'remove-one-share';
+                        actEl.textContent = tr('in_stream');
+                    }
+                    showToast(err.message || tr('error'));
+                }
+            } else if (act === 'clear-stream') {
+                haptic.tap('medium');
+                const sid = state.sheetCtx.stream.id;
+                const d = await api('/api/tma/allocations', {
+                    method: 'POST',
+                    body: { item_id: sid, allocations: [] },
+                });
+                haptic.ok();
+                applyBootstrap(d);
+                const cands = await api(`/api/tma/stream/${sid}/candidates`);
+                if (state.sheetOpen && state.sheetCtx?.type === 'stream') {
+                    state.sheetCtx.stream = cands.stream;
+                    state.sheetCtx.top = cands.top;
+                    state.sheetCtx.all = cands.all;
+                    state.sheetCtx.rows = [];
+                    state.sheetCtx.replaceTid = null;
+                    renderSheet();
+                }
+                showToast(tr('saved'), d.undo);
+            } else if (act === 'quick-assign') {
+                haptic.tap('medium');
+                const tid = Number(actEl.dataset.tid);
+                const s = state.sheetCtx.stream;
+                const body = { item_id: s.id, teacher_id: tid };
+                if (state.sheetCtx.replaceTid) {
+                    body.replace_teacher_id = state.sheetCtx.replaceTid;
+                }
+                if (actEl.tagName === 'BUTTON') {
+                    actEl.className = 'btn btn-ok btn-sm';
+                    actEl.dataset.action = 'remove-one-share';
+                    actEl.textContent = tr('in_stream');
+                    actEl.disabled = true;
+                }
+                try {
+                    const d = await api('/api/tma/assign', { method: 'POST', body });
+                    haptic.ok();
+                    applyBootstrap(d);
+                    const cands = await api(`/api/tma/stream/${s.id}/candidates`);
+                    if (state.sheetOpen && state.sheetCtx?.type === 'stream') {
+                        state.sheetCtx.stream = cands.stream;
+                        if (state.sheetCtx.top) {
+                            const byId = new Map((cands.all || []).map((c) => [c.teacher_id, c]));
+                            state.sheetCtx.top = state.sheetCtx.top.map((old) => byId.get(old.teacher_id) || old);
+                        } else {
+                            state.sheetCtx.top = cands.top;
+                        }
+                        state.sheetCtx.all = cands.all;
+                        state.sheetCtx.rows = cands.stream.allocations.map((a) => ({ ...a }));
+                        state.sheetCtx.replaceTid = null;
+                        renderSheet();
+                    }
+                } catch (err) {
+                    if (actEl.tagName === 'BUTTON') {
+                        actEl.disabled = false;
+                        actEl.className = 'btn btn-ghost btn-sm';
+                        actEl.dataset.action = 'quick-assign';
+                        actEl.textContent = tr('add_to_stream');
+                    }
+                    showToast(err.message || tr('error'));
+                }
+            } else if (act === 'split-step') {
+                haptic.select();
+                const row = state.sheetCtx.rows[Number(actEl.dataset.idx)];
+                row.credits = Math.max(0.5, Math.round((Number(row.credits) + Number(actEl.dataset.delta)) * 2) / 2);
+                renderSheet();
+            } else if (act === 'split-rm') {
+                haptic.tap();
+                state.sheetCtx.rows.splice(Number(actEl.dataset.idx), 1);
+                renderSheet();
+            } else if (act === 'split-add-btn') {
+                haptic.select();
+                const tid = Number(actEl.dataset.tid);
+                const t = state.teachers.find((x) => x.id === tid);
+                if (t) {
+                    const used = state.sheetCtx.rows.reduce((a, r) => a + Number(r.credits), 0);
+                    const rem = Math.max(0.5, Math.round((state.sheetCtx.stream.credits - used) * 10) / 10);
+                    state.sheetCtx.rows.push({ teacher_id: t.id, short_name: t.short_name, credits: rem });
+                    renderSheet();
+                }
+            } else if (act === 'split-preset') {
+                haptic.select();
+                const n = Number(actEl.dataset.parts);
+                const total = state.sheetCtx.stream.credits;
+                while (state.sheetCtx.rows.length < n) {
+                    const taken = new Set(state.sheetCtx.rows.map((r) => r.teacher_id));
+                    const cand = (state.sheetCtx.all || []).find((c) => !taken.has(c.teacher_id));
+                    if (!cand) break;
+                    state.sheetCtx.rows.push({ teacher_id: cand.teacher_id, short_name: cand.short_name, credits: 0.5 });
+                }
+                state.sheetCtx.rows = state.sheetCtx.rows.slice(0, n);
+                const share = Math.floor((total / state.sheetCtx.rows.length) * 2) / 2;
+                state.sheetCtx.rows.forEach((r, idx) => {
+                    r.credits = idx === 0 ? Math.round((total - share * (state.sheetCtx.rows.length - 1)) * 10) / 10 : share;
+                });
+                renderSheet();
+            } else if (act === 'split-fill') {
+                haptic.select();
+                const rows = state.sheetCtx.rows;
+                if (rows.length) {
+                    const others = rows.slice(0, -1).reduce((a, r) => a + Number(r.credits), 0);
+                    rows[rows.length - 1].credits = Math.max(0.5, Math.round((state.sheetCtx.stream.credits - others) * 10) / 10);
+                    renderSheet();
+                }
+            } else if (act === 'split-save') {
+                haptic.tap('medium');
+                const d = await api('/api/tma/allocations', {
+                    method: 'POST',
+                    body: { item_id: state.sheetCtx.stream.id, allocations: state.sheetCtx.rows },
+                });
+                haptic.ok();
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('saved'), d.undo);
+            } else if (act === 'open-bulk-sheet') {
+                haptic.tap();
+                openSheet({ type: 'bulk' });
+            } else if (act === 'exec-bulk') {
+                haptic.tap('medium');
+                const d = await api('/api/tma/bulk-assign', {
+                    method: 'POST',
+                    body: { item_ids: [...state.bulkIds], teacher_id: Number(actEl.dataset.tid), mode: 'smart' },
+                });
+                haptic.ok();
+                state.bulkIds.clear();
+                state.bulkMode = false;
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('saved'), d.undo);
+            } else if (act === 'open-teacher') {
+                if (state.lastSwipeAt && Date.now() - state.lastSwipeAt < 350) return;
+                if (actEl.classList.contains('swiped')) {
+                    actEl.classList.remove('swiped');
+                    actEl.closest('.swipe-card')?.classList.remove('swiped');
+                    actEl.style.transform = '';
+                    return;
+                }
+                haptic.tap();
+                const d = await api(`/api/tma/teacher/${actEl.dataset.id}`);
+                openSheet({ type: 'teacher', teacher: d.teacher, streams: d.streams });
+            } else if (act === 'swipe-del-teacher') {
+                haptic.tap('medium');
+                const d = await api(`/api/tma/teachers/${actEl.dataset.id}`, { method: 'DELETE' });
+                haptic.ok();
+                state.usersList = null;
+                applyBootstrap(d);
+                showToast(tr('deleted'));
+            } else if (act === 'jump-stream') {
+                const id = Number(actEl.dataset.id);
+                const d = await api(`/api/tma/stream/${id}/candidates`);
+                openSheet({
+                    type: 'stream',
+                    mode: 'quick',
+                    stream: d.stream,
+                    top: d.top,
+                    all: d.all,
+                    replaceTid: d.stream.allocations[0]?.teacher_id || null,
+                    rows: d.stream.allocations.map((a) => ({ ...a })),
+                    q: '',
+                });
+            } else if (act === 'preview-form2') {
+                haptic.tap();
+                const tid = Number(actEl.dataset.id);
+                const pdfUrl = `/api/tma/pdf/form2/${tid}.pdf?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
+                await openA4Preview(`/api/tma/sheet/form2/${tid}`, pdfUrl, `forma_2_${tid}.pdf`);
+            } else if (act === 'preview-form3') {
+                haptic.tap();
+                const pdfUrl = `/api/tma/pdf/form3.pdf?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
+                await openA4Preview('/api/tma/sheet/form3', pdfUrl, 'forma_3_kafedra.pdf');
+            } else if (act === 'close-a4') {
+                haptic.tap();
+                closeA4Preview();
+            } else if (act === 'download-a4-pdf') {
+                haptic.tap('medium');
+                downloadExternal(state.a4PdfUrl, state.a4PdfName);
+            } else if (act === 'apply-one-sug') {
+                haptic.tap('medium');
+                const sg = state.suggestions[Number(actEl.dataset.idx)];
+                const d = sg.from_teacher
+                    ? await api('/api/tma/transfer', {
+                        method: 'POST',
+                        body: { item_id: sg.stream.id, from_teacher_id: sg.from_teacher.teacher_id, to_teacher_id: sg.candidate.teacher_id },
+                    })
+                    : await api('/api/tma/assign', {
+                        method: 'POST',
+                        body: { item_id: sg.stream.id, teacher_id: sg.candidate.teacher_id },
+                    });
+                haptic.ok();
+                applyBootstrap(d);
+                showToast(tr('saved'), d.undo);
+            } else if (act === 'apply-all-plan') {
+                haptic.tap('medium');
+                const actions = state.suggestions.map((sg) => ({
+                    item_id: sg.stream.id,
+                    teacher_id: sg.candidate.teacher_id,
+                    from_teacher_id: sg.from_teacher?.teacher_id || null,
+                }));
+                const d = await api('/api/tma/apply-plan', { method: 'POST', body: { actions } });
+                haptic.ok();
+                applyBootstrap(d);
+                showToast(tr('saved'), d.undo);
+            } else if (act === 'undo' && state.lastUndo) {
+                haptic.tap('medium');
+                const snap = state.lastUndo;
+                state.lastUndo = null;
+                const d = await api('/api/tma/undo', { method: 'POST', body: { snapshot: snap } });
+                applyBootstrap(d);
+                showToast(tr('undone'));
+            } else if (act === 'hub-tab') {
+                haptic.select();
+                state.hubTab = actEl.dataset.val;
+                renderMain();
+            } else if (act === 'resolve-req') {
+                haptic.tap('medium');
+                const d = await api(`/api/tma/inbox/${actEl.dataset.id}`, {
+                    method: 'POST',
+                    body: { status: actEl.dataset.status },
+                });
+                state.inboxItems = d.items;
+                state.inboxPending = d.items.filter((x) => x.status === 'pending').length;
+                renderAll();
+            } else if (act === 'copy-invite') {
+                haptic.ok();
+                await navigator.clipboard?.writeText(actEl.dataset.link);
+                showToast(tr('copied'));
+            } else if (act === 'share-invite') {
+                haptic.tap();
+                const text = `Ссылка входа в UniLoad (${actEl.dataset.name}):`;
+                const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(actEl.dataset.link)}&text=${encodeURIComponent(text)}`;
+                if (tg?.openTelegramLink) tg.openTelegramLink(shareUrl);
+                else window.open(shareUrl, '_blank');
+            } else if (act === 'unlink-user') {
+                haptic.tap('medium');
+                const d = await api(`/api/tma/users/${actEl.dataset.id}/unlink`, { method: 'POST' });
+                state.usersList = d.users;
+                renderMain();
+            } else if (act === 'confirm-my-load') {
+                haptic.ok();
+                const d = await api('/api/tma/my/request', {
+                    method: 'POST',
+                    body: { kind: 'approve_load', message: tr('my_confirmed') },
+                });
+                applyBootstrap(d);
+                showToast(tr('my_confirmed'));
+            } else if (act === 'open-note-sheet') {
+                haptic.tap();
+                openSheet({ type: 'note' });
+            } else if (act === 'submit-note') {
+                const msg = document.getElementById('teacherNoteText')?.value || '';
+                const d = await api('/api/tma/my/request', { method: 'POST', body: { kind: 'comment', message: msg } });
+                haptic.ok();
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('saved'));
+            } else if (act === 'redeem-invite') {
+                const code = document.getElementById('inviteCodeInput')?.value || '';
+                const d = await api('/api/tma/redeem-invite', { method: 'POST', body: { code } });
+                haptic.ok();
+                applyBootstrap(d);
+            } else if (act === 'claim-admin') {
+                const d = await api('/api/tma/claim-admin', { method: 'POST' });
+                haptic.ok();
+                applyBootstrap(d);
+            } else if (act === 'dev-pick') {
+                haptic.tap();
+                const d = await api('/api/tma/dev-login', { method: 'POST', body: { user_id: Number(actEl.dataset.id) } });
+                closeSheet();
+                applyBootstrap(d);
+            } else if (act === 'ext-download') {
+                haptic.tap();
+                downloadExternal(actEl.dataset.url, actEl.dataset.fn || 'export.csv');
+            }
+        } catch (err) {
+            haptic.err();
+            if (err.code === 'over_capacity') showToast(tr('err_over'));
+            else if (err.code === 'last_admin') showToast(tr('err_last_admin'));
+            else showToast(tr('err_generic'));
+        }
+    });
+
+    document.addEventListener('input', (e) => {
+        if (e.target.id === 'searchInput') {
+            state.search = e.target.value;
+            document.getElementById('searchClear').style.display = state.search ? 'block' : 'none';
+            renderMain();
+        } else if (e.target.dataset.action === 'sheet-search' && state.sheetCtx) {
+            state.sheetCtx.q = e.target.value;
+            const box = document.getElementById('sheetAllTeachersList');
+            if (box) {
+                box.innerHTML = renderSheetCandidatesHtml(state.sheetCtx);
+            }
+        } else if (e.target.dataset.action === 'split-input' && state.sheetCtx) {
+            const idx = Number(e.target.dataset.idx);
+            state.sheetCtx.rows[idx].credits = Math.max(0.5, Number(e.target.value) || 0.5);
+        }
+    });
+
+    document.getElementById('searchClear')?.addEventListener('click', () => {
+        state.search = '';
+        document.getElementById('searchInput').value = '';
+        document.getElementById('searchClear').style.display = 'none';
+        renderMain();
+    });
+
+    // Virtual Keyboard Handling
+    (() => {
+        let baseHeight = Math.max(window.innerHeight || 0, window.visualViewport?.height || 0);
+        const isTextField = (el) => el && (
+            (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes(el.type))
+            || el.tagName === 'TEXTAREA'
+        );
+        const updateKb = () => {
+            const vvH = window.visualViewport?.height || window.innerHeight;
+            if (vvH > baseHeight) baseHeight = vvH;
+            const shrunk = baseHeight - vvH > 110;
+            document.documentElement.classList.toggle('kb-open', shrunk || isTextField(document.activeElement));
+        };
+        document.addEventListener('focusin', (e) => {
+            if (isTextField(e.target)) document.documentElement.classList.add('kb-open');
+        });
+        document.addEventListener('focusout', () => setTimeout(updateKb, 90));
+        window.visualViewport?.addEventListener('resize', updateKb);
+        window.addEventListener('resize', updateKb);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && e.target.id === 'searchInput') {
+                e.preventDefault();
+                e.target.blur();
+            }
+        });
+        document.getElementById('appScroll')?.addEventListener('touchmove', () => {
+            const s = document.getElementById('searchInput');
+            if (s && document.activeElement === s) s.blur();
+        }, { passive: true });
+    })();
+
+    // Horizontal swipe-left to reveal "Delete" on user & teacher cards (passive document scroll, non-blocking)
+    (() => {
+        let cell = null, card = null, sx = 0, sy = 0, dx = 0, base = 0, lock = null, raf = 0;
+        const closeAllSwiped = (exceptCell = null) => {
+            document.querySelectorAll('.swipe-card.swiped, .swipe-card.swiping').forEach((c) => {
+                const uc = c.querySelector('[data-swipeable="1"]');
+                if (uc !== exceptCell) {
+                    c.classList.remove('swiped', 'swiping');
+                    if (uc) {
+                        uc.classList.remove('swiped');
+                        uc.style.transition = '';
+                        uc.style.transform = '';
+                    }
+                }
+            });
+        };
+
+        const renderSwipe = () => {
+            raf = 0;
+            if (!cell) return;
+            cell.style.transform = `translate3d(${dx}px, 0, 0)`;
+        };
+
+        const onCellTouchMove = (e) => {
+            if (!cell || !card) return;
+            const mx = e.touches[0].clientX - sx;
+            const my = e.touches[0].clientY - sy;
+            if (!lock) {
+                if (Math.abs(mx) < 6 && Math.abs(my) < 6) return;
+                if (Math.abs(mx) > Math.abs(my) * 1.25 && (mx < 0 || base < 0)) {
+                    lock = 'x';
+                    sx = e.touches[0].clientX;
+                    cell.style.transition = 'none';
+                    card.classList.add('swiping');
+                } else {
+                    lock = 'y';
+                    cleanupCellListeners();
+                    return;
+                }
+            }
+            if (lock !== 'x') return;
+            if (e.cancelable) e.preventDefault();
+            dx = Math.max(-88, Math.min(0, base + (e.touches[0].clientX - sx)));
+            if (!raf) raf = requestAnimationFrame(renderSwipe);
+        };
+
+        const onCellTouchEnd = () => {
+            if (raf) { cancelAnimationFrame(raf); raf = 0; }
+            if (lock === 'x') state.lastSwipeAt = Date.now();
+            if (cell && card) {
+                cell.style.transition = '';
+                card.classList.remove('swiping');
+                if (dx < -34) {
+                    cell.classList.add('swiped');
+                    card.classList.add('swiped');
+                    cell.style.transform = 'translate3d(-82px, 0, 0)';
+                } else {
+                    cell.classList.remove('swiped');
+                    card.classList.remove('swiped');
+                    cell.style.transform = '';
+                }
+            }
+            cleanupCellListeners();
+        };
+
+        const cleanupCellListeners = () => {
+            if (cell) {
+                cell.removeEventListener('touchmove', onCellTouchMove);
+                cell.removeEventListener('touchend', onCellTouchEnd);
+                cell.removeEventListener('touchcancel', onCellTouchEnd);
+            }
+            cell = null;
+            card = null;
+        };
+
+        document.addEventListener('touchstart', (e) => {
+            const target = e.target.closest('[data-swipeable="1"]');
+            if (!e.target.closest('.swipe-del-btn')) closeAllSwiped(target);
+            cleanupCellListeners();
+            if (!target || e.target.closest('button')) return;
+            cell = target;
+            card = target.closest('.swipe-card');
+            sx = e.touches[0].clientX;
+            sy = e.touches[0].clientY;
+            base = cell.classList.contains('swiped') ? -82 : 0;
+            dx = base;
+            lock = null;
+            cell.addEventListener('touchmove', onCellTouchMove, { passive: false });
+            cell.addEventListener('touchend', onCellTouchEnd, { passive: true });
+            cell.addEventListener('touchcancel', onCellTouchEnd, { passive: true });
+        }, { passive: true });
+    })();
+
+    api('/api/tma/bootstrap').then(applyBootstrap).catch(() => {
+        document.getElementById('mainScreen').innerHTML = `<div class="empty-state">Ошибка подключения</div>`;
+    });
+})();

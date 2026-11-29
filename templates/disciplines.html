@@ -1,0 +1,190 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ t('nav_disciplines') }} — {{ t('disciplines_title') }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="fw-bold mb-1">{{ t('disciplines_title') }}</h3>
+        <p class="text-muted mb-0">{{ t('disciplines_subtitle') }}</p>
+    </div>
+    <button type="button" class="btn btn-primary shadow-sm" data-bs-toggle="modal" data-bs-target="#addDisciplineModal">
+        <i class="bi bi-plus-circle me-1"></i> {{ t('add_discipline') }}
+    </button>
+</div>
+
+<!-- Filters -->
+<div class="filter-card mb-4 shadow-sm">
+    <div class="row g-2 align-items-center">
+        <div class="col-md-5">
+            <form method="GET" action="{{ url_for('disciplines') }}" class="d-flex gap-2">
+                <input type="hidden" name="semester" value="{{ semester_filter }}">
+                <input type="hidden" name="degree" value="{{ degree_filter }}">
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span>
+                    <input type="text" name="q" value="{{ search_query }}" class="form-control border-start-0" placeholder="{{ t('search_disc_ph') }}">
+                    {% if search_query %}
+                    <a href="{{ url_for('disciplines', semester=semester_filter, degree=degree_filter) }}" class="btn btn-outline-secondary">{{ t('clear') }}</a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+        <div class="col-md-7">
+            <div class="d-flex justify-content-md-end gap-2 flex-wrap">
+                <!-- Semester Filter -->
+                <div class="btn-group btn-group-sm">
+                    <a href="{{ url_for('disciplines', semester='all', degree=degree_filter, q=search_query) }}" class="btn {% if semester_filter == 'all' %}btn-secondary{% else %}btn-outline-secondary{% endif %}">{{ t('all_semesters') }}</a>
+                    <a href="{{ url_for('disciplines', semester='1', degree=degree_filter, q=search_query) }}" class="btn {% if semester_filter == '1' %}btn-primary{% else %}btn-outline-primary{% endif %}">{{ t('sem1_opt') }}</a>
+                    <a href="{{ url_for('disciplines', semester='2', degree=degree_filter, q=search_query) }}" class="btn {% if semester_filter == '2' %}btn-primary{% else %}btn-outline-primary{% endif %}">{{ t('sem2_opt') }}</a>
+                </div>
+                <!-- Degree Filter -->
+                <div class="btn-group btn-group-sm">
+                    <a href="{{ url_for('disciplines', semester=semester_filter, degree='all', q=search_query) }}" class="btn {% if degree_filter == 'all' %}btn-secondary{% else %}btn-outline-secondary{% endif %}">{{ t('all_degrees') }}</a>
+                    <a href="{{ url_for('disciplines', semester=semester_filter, degree='0', q=search_query) }}" class="btn {% if degree_filter == '0' %}btn-info text-dark{% else %}btn-outline-info{% endif %}">{{ t('bachelor_opt') }}</a>
+                    <a href="{{ url_for('disciplines', semester=semester_filter, degree='1', q=search_query) }}" class="btn {% if degree_filter == '1' %}btn-info text-dark{% else %}btn-outline-info{% endif %}">{{ t('master_opt') }}</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Disciplines Table -->
+<div class="card border-0 shadow-sm rounded-3 overflow-hidden bg-white">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small">
+                <tr>
+                    <th>№</th>
+                    <th>{{ t('course_name') }}</th>
+                    <th>{{ t('sem1')[:3] }}.</th>
+                    <th>{{ t('degree_level') }}</th>
+                    <th>{{ t('credits_count') }}</th>
+                    <th>{{ t('hours') }}</th>
+                    <th>{{ t('streams') }}</th>
+                    <th>{{ t('required_total') }}</th>
+                    <th>{{ t('assigned') }}</th>
+                    <th>{{ t('status') }}</th>
+                    <th class="text-end">{{ t('actions') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if disciplines %}
+                    {% for d in disciplines %}
+                    <tr>
+                        <td class="text-muted small">{{ loop.index }}</td>
+                        <td class="fw-bold">{{ d.display_name }}</td>
+                        <td>
+                            <span class="badge bg-light text-dark border">{{ d.semester }}</span>
+                        </td>
+                        <td>
+                            {% if d.degree_level == 1 %}
+                                <span class="badge bg-info-subtle text-info">{{ t('master') }}</span>
+                            {% elif d.degree_level == 2 %}
+                                <span class="badge bg-dark">{{ t('doctorate') }}</span>
+                            {% else %}
+                                <span class="badge bg-light text-secondary">{{ t('bachelor') }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="fw-semibold">{{ d.credits|num }}</td>
+                        <td class="text-muted">{{ d.hours|num }}</td>
+                        <td><span class="badge bg-secondary-subtle text-secondary">{{ d.streams_count }}</span></td>
+                        <td class="fw-bold">{{ d.total_curriculum_credits|num }} {{ t('credits_unit') }}</td>
+                        <td class="fw-semibold text-primary">{{ d.assigned_credits|num }} {{ t('credits_unit') }}</td>
+                        <td>
+                            <span class="badge bg-{{ d.badge_class }}-subtle text-{{ d.badge_class }} border border-{{ d.badge_class }}-subtle">
+                                {{ d.status_label }}
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            <div class="btn-group btn-group-sm">
+                                <a href="{{ url_for('distribution', semester=d.semester, q=d.display_name) }}" class="btn btn-outline-primary" title="{{ t('nav_distribution') }}">
+                                    <i class="bi bi-diagram-3"></i>
+                                </a>
+                                <form action="{{ url_for('delete_discipline', id=d.id) }}" method="POST" class="d-inline" onsubmit="return confirm('{{ t('confirm_delete_disc', name=d.display_name) }}');">
+                                    <button type="submit" class="btn btn-outline-danger" title="{{ t('delete') }}">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <tr>
+                        <td colspan="11" class="text-center text-muted py-4">{{ t('no_conflicts') }}</td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Discipline Modal -->
+<div class="modal fade" id="addDisciplineModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <form action="{{ url_for('add_discipline') }}" method="POST">
+                <div class="modal-header">
+                    <h5 class="modal-title">{{ t('add_disc_title') }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-8">
+                            <label class="form-label">{{ t('course_name') }}</label>
+                            <input type="text" name="name" class="form-control" placeholder="Например: Жасанды интеллект / Искусственный интеллект" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('credits_count') }}</label>
+                            <input type="number" step="0.5" name="credits" class="form-control" value="5" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('sem1')[:3] }}</label>
+                            <select name="semester" class="form-select">
+                                <option value="1">{{ t('sem1_opt') }}</option>
+                                <option value="2">{{ t('sem2_opt') }}</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('degree_level_select') }}</label>
+                            <select name="degree_level" class="form-select">
+                                <option value="0" selected>{{ t('bachelor') }}</option>
+                                <option value="1">{{ t('master') }}</option>
+                                <option value="2">{{ t('doctorate') }}</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('group_stream') }}</label>
+                            <input type="text" name="groups" class="form-control" placeholder="ИС-21, ИС-22" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('students_count') }}</label>
+                            <input type="number" name="student_count" class="form-control" value="20">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('lesson_type') }}</label>
+                            <select name="has_lecture" class="form-select">
+                                <option value="1">{{ t('with_lecture') }}</option>
+                                <option value="2">{{ t('without_lecture') }}</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">{{ t('control_form') }}</label>
+                            <select name="exam_type" class="form-select">
+                                <option value="1">{{ t('exam_test') }}</option>
+                                <option value="0">{{ t('exam_oral') }}</option>
+                                <option value="2">{{ t('exam_diff') }}</option>
+                                <option value="3">{{ t('exam_pass') }}</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{{ t('cancel') }}</button>
+                    <button type="submit" class="btn btn-primary">{{ t('save') }}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,98 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ t('nav_reports') }} — {{ t('reports_title') }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="fw-bold mb-1">{{ t('reports_title') }}</h3>
+        <p class="text-muted mb-0">{{ t('reports_subtitle') }}</p>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <!-- Form 3 Card -->
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm rounded-3 p-4 bg-white h-100 d-flex flex-column justify-content-between">
+            <div>
+                <div class="d-flex align-items-center mb-3">
+                    <div class="p-3 bg-primary-subtle text-primary rounded-3 me-3 fs-3">
+                        <i class="bi bi-table"></i>
+                    </div>
+                    <div>
+                        <h4 class="fw-bold mb-0">{{ t('form3_title') }}</h4>
+                        <span class="text-muted small">{{ t('form3_sub') }}</span>
+                    </div>
+                </div>
+                <p class="text-muted small">
+                    {{ t('form3_desc') }}
+                </p>
+                <div class="p-3 bg-light rounded-3 mb-3 small">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>{{ t('total_teachers') }}:</span>
+                        <strong>{{ form3.rows|length }}</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1">
+                        <span>{{ t('total_plan') }}:</span>
+                        <strong>{{ form3.tot_year|num }} {{ t('credits_unit') }} ({{ form3.tot_hours|num }} {{ t('acad_hours_short') }})</strong>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span>{{ t('sem1') }} / {{ t('sem2') }}:</span>
+                        <strong>{{ form3.tot_sem1|num }} / {{ form3.tot_sem2|num }} {{ t('credits_unit') }}</strong>
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex gap-2">
+                <a href="{{ url_for('report_form3') }}" class="btn btn-primary flex-grow-1" target="_blank">
+                    <i class="bi bi-printer me-1"></i> {{ t('form3_open_btn') }}
+                </a>
+                <a href="{{ url_for('export_form3_csv') }}" class="btn btn-outline-success">
+                    <i class="bi bi-file-earmark-excel me-1"></i> {{ t('download_csv') }}
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Form 2 Card -->
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm rounded-3 p-4 bg-white h-100 d-flex flex-column justify-content-between">
+            <div>
+                <div class="d-flex align-items-center mb-3">
+                    <div class="p-3 bg-success-subtle text-success rounded-3 me-3 fs-3">
+                        <i class="bi bi-file-earmark-person"></i>
+                    </div>
+                    <div>
+                        <h4 class="fw-bold mb-0">{{ t('form2_title') }}</h4>
+                        <span class="text-muted small">{{ t('form2_sub') }}</span>
+                    </div>
+                </div>
+                <p class="text-muted small">
+                    {{ t('form2_desc') }}
+                </p>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">{{ t('select_teacher_label') }}</label>
+                    <select id="teacherSelect" class="form-select" onchange="updateForm2Link(this.value)">
+                        {% for t_opt in teachers %}
+                        <option value="{{ t_opt.id }}">{{ t_opt.short_name }} ({{ t_opt.code }}) — {{ t_opt.actual_year|num }} / {{ t_opt.target_credits_year|num }} {{ t('credits_unit') }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div>
+                <a id="form2Link" href="{{ url_for('report_form2', teacher_id=teachers[0].id) if teachers else '#' }}" class="btn btn-success w-100" target="_blank">
+                    <i class="bi bi-printer me-1"></i> {{ t('form2_open_btn') }}
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function updateForm2Link(teacherId) {
+    const link = document.getElementById('form2Link');
+    link.href = '/reports/form2/' + teacherId;
+}
+</script>
+{% endblock %}

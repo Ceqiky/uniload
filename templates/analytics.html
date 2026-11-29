@@ -1,0 +1,234 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ t('nav_analytics') }} — {{ t('analytics_title') }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="fw-bold mb-1">{{ t('analytics_title') }}</h3>
+        <p class="text-muted mb-0">{{ t('analytics_subtitle') }}</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('report_form3') }}" class="btn btn-outline-primary">
+            <i class="bi bi-file-earmark-spreadsheet me-1"></i> {{ t('open_form3') }}
+        </a>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mb-4">
+    <!-- Bar Chart: Teacher Load vs Target -->
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm rounded-3 p-4 bg-white h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0">{{ t('chart_teachers_title') }}</h5>
+                <div class="small">
+                    <span class="badge bg-success-subtle text-success border border-success-subtle me-1">{{ t('normal_filter') }}</span>
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle me-1">{{ t('overload_filter') }}</span>
+                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle">{{ t('underload_filter') }}</span>
+                </div>
+            </div>
+            <div style="height: 480px;">
+                <canvas id="teachersLoadChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Doughnut & Pie Charts -->
+    <div class="col-lg-4">
+        <div class="d-flex flex-column gap-3 h-100">
+            <!-- Semester Chart -->
+            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white flex-grow-1">
+                <h6 class="fw-bold mb-2">{{ t('chart_sem_title') }}</h6>
+                <div style="height: 180px;" class="position-relative">
+                    <canvas id="semestersChart"></canvas>
+                </div>
+                <div class="d-flex justify-content-around text-center mt-2 small text-muted">
+                    <div>{{ t('sem1_opt') }}: <strong>{{ summary.sem1_credits|num }} {{ t('credits_unit') }}</strong></div>
+                    <div>{{ t('sem2_opt') }}: <strong>{{ summary.sem2_credits|num }} {{ t('credits_unit') }}</strong></div>
+                </div>
+            </div>
+
+            <!-- Degree Level Chart -->
+            <div class="card border-0 shadow-sm rounded-3 p-3 bg-white flex-grow-1">
+                <h6 class="fw-bold mb-2">{{ t('chart_deg_title') }}</h6>
+                <div style="height: 180px;" class="position-relative">
+                    <canvas id="degreesChart"></canvas>
+                </div>
+                <div class="d-flex justify-content-around text-center mt-2 small text-muted">
+                    <div>{{ t('bachelor') }}: <strong>{{ summary.bachelor_credits|num }} {{ t('credits_unit') }}</strong></div>
+                    <div>{{ t('master') }}: <strong>{{ summary.master_credits|num }} {{ t('credits_unit') }}</strong></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Detailed Metrics Table -->
+<div class="card border-0 shadow-sm rounded-3 overflow-hidden bg-white">
+    <div class="card-header bg-white py-3 border-bottom">
+        <h5 class="fw-bold mb-0">{{ t('metrics_table_title') }}</h5>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small">
+                <tr>
+                    <th>{{ t('teacher') }}</th>
+                    <th>{{ t('rate') }}</th>
+                    <th>{{ t('norm') }} ({{ t('credits_unit') }})</th>
+                    <th>{{ t('fact_sem1') }}</th>
+                    <th>{{ t('fact_sem2') }}</th>
+                    <th>{{ t('year_actual') }}</th>
+                    <th>{{ t('completion_pct') }}</th>
+                    <th>{{ t('deviation') }}</th>
+                    <th>{{ t('final_status') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t_stat in teachers %}
+                <tr>
+                    <td>
+                        <a href="{{ url_for('teacher_detail', id=t_stat.id) }}" class="fw-bold text-decoration-none text-dark">
+                            {{ t_stat.short_name }}
+                        </a>
+                        <span class="badge bg-light text-muted ms-1">{{ t_stat.code }}</span>
+                    </td>
+                    <td>{{ t_stat.rate }}</td>
+                    <td class="text-muted">{{ t_stat.target_credits_year|num }}</td>
+                    <td>{{ t_stat.actual_sem1|num }}</td>
+                    <td>{{ t_stat.actual_sem2|num }}</td>
+                    <td class="fw-bold">{{ t_stat.actual_year|num }} {{ t('credits_unit') }}</td>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="small fw-semibold" style="width: 45px;">{{ t_stat.percent }}%</span>
+                            <div class="progress flex-grow-1" style="height: 6px;">
+                                <div class="progress-bar bg-{{ t_stat.badge_class }}" style="width: {{ [t_stat.percent, 100]|min }}%"></div>
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        {% if t_stat.delta > 0 %}
+                            <span class="text-danger fw-bold">+{{ t_stat.delta|num }}</span>
+                        {% elif t_stat.delta < 0 %}
+                            <span class="text-warning fw-bold">{{ t_stat.delta|num }}</span>
+                        {% else %}
+                            <span class="text-success fw-bold">0.0</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="badge bg-{{ t_stat.badge_class }}-subtle text-{{ t_stat.badge_class }} border border-{{ t_stat.badge_class }}-subtle">
+                            {{ t_stat.status_label }}
+                        </span>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const teacherNames = {{ chart_names|safe }};
+    const teacherActuals = {{ chart_actuals|safe }};
+    const teacherTargets = {{ chart_targets|safe }};
+    const teacherColors = {{ chart_colors|safe }};
+    const hoursLabel = "{{ t('acad_hours') }}";
+    const creditsLabel = "{{ t('credits_count') }}";
+    const actualLabel = "{{ t('year_actual') }}";
+    const targetLabel = "{{ t('target_norm') }}";
+    const sem1Label = "{{ t('sem1_opt') }}";
+    const sem2Label = "{{ t('sem2_opt') }}";
+    const bachLabel = "{{ t('bachelor') }}";
+    const mastLabel = "{{ t('master') }}";
+
+    // Teachers horizontal bar chart
+    const ctxTeachers = document.getElementById('teachersLoadChart').getContext('2d');
+    new Chart(ctxTeachers, {
+        type: 'bar',
+        data: {
+            labels: teacherNames,
+            datasets: [
+                {
+                    label: actualLabel,
+                    data: teacherActuals,
+                    backgroundColor: teacherColors,
+                    borderRadius: 4
+                },
+                {
+                    label: targetLabel,
+                    data: teacherTargets,
+                    type: 'line',
+                    borderColor: '#475569',
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    fill: false,
+                    pointRadius: 0
+                }
+            ]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'top' },
+                tooltip: {
+                    callbacks: {
+                        afterLabel: function(context) {
+                            return (context.raw * 30).toFixed(0) + ' ' + hoursLabel;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    beginAtZero: true,
+                    title: { display: true, text: creditsLabel }
+                }
+            }
+        }
+    });
+
+    // Semester Donut Chart
+    const ctxSem = document.getElementById('semestersChart').getContext('2d');
+    new Chart(ctxSem, {
+        type: 'doughnut',
+        data: {
+            labels: [sem1Label, sem2Label],
+            datasets: [{
+                data: [{{ summary.sem1_credits }}, {{ summary.sem2_credits }}],
+                backgroundColor: ['#2563eb', '#06b6d4'],
+                borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom' } }
+        }
+    });
+
+    // Degree Level Pie Chart
+    const ctxDeg = document.getElementById('degreesChart').getContext('2d');
+    new Chart(ctxDeg, {
+        type: 'pie',
+        data: {
+            labels: [bachLabel, mastLabel],
+            datasets: [{
+                data: [{{ summary.bachelor_credits }}, {{ summary.master_credits }}],
+                backgroundColor: ['#10b981', '#f59e0b'],
+                borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom' } }
+        }
+    });
+});
+</script>
+{% endblock %}

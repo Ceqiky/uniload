@@ -1,0 +1,39 @@
+# Python / Virtualenv
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# SQLite Database & Local State
+*.db
+*.sqlite3
+workload.db
+
+# Sensitive Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+
+# IDE & OS files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs & temp files
+*.log
+task-*.log
+
+# Reference repos / scratch
+reference_repos/

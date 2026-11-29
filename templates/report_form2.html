@@ -1,0 +1,159 @@
+{% if not embed %}<!DOCTYPE html>
+<html lang="{{ current_lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{ t('form2_title') }} — {{ p.teacher.short_name }}</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: #e5e7eb;
+            color: #000;
+            min-height: 100vh;
+            padding: 16px 10px 72px;
+        }
+        .float-actions {
+            position: fixed;
+            right: 14px;
+            bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+            z-index: 40;
+            display: inline-flex;
+            gap: 6px;
+            background: rgba(24, 24, 27, 0.88);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            padding: 6px;
+            border-radius: 999px;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.22);
+            font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        }
+        .float-actions a {
+            color: #fff;
+            text-decoration: none;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 6px 12px;
+            border-radius: 999px;
+        }
+        .float-actions a.dl { background: #2563eb; }
+        .float-actions a.on { background: rgba(255,255,255,0.2); }
+        #paperStage { overflow: hidden; }
+        @media print {
+            @page { size: A4 portrait; margin: 10mm; }
+            body { background: #fff !important; padding: 0 !important; }
+            .float-actions { display: none !important; }
+            #paperStage { height: auto !important; overflow: visible !important; }
+            .a4-paper { width: 100% !important; box-shadow: none !important; padding: 0 !important; transform: none !important; }
+        }
+    </style>
+</head>
+<body>
+<div id="paperStage">
+{% endif %}
+<div class="a4-paper" id="paperSheet" style="width:820px;margin:0 auto;background:#fff;color:#000;font-family:'Times New Roman',Times,serif;padding:28px 32px;box-shadow:0 2px 16px rgba(0,0,0,0.10);transform-origin:top left;">
+    <style>
+        .a4-paper table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:9pt; margin-bottom:11px; font-variant-numeric:tabular-nums; }
+        .a4-paper th, .a4-paper td { border:1px solid #000; padding:4px 5px; text-align:center; vertical-align:middle; word-wrap:break-word; overflow-wrap:break-word; }
+        .a4-paper thead th { background:#f3f4f6; font-weight:700; line-height:1.15; }
+        .a4-paper td.left { text-align:left; }
+    </style>
+    <div style="display:flex;justify-content:space-between;font-size:11pt;font-weight:700;margin-bottom:10px;">
+        <div>{{ t('form2_official_header') }}</div>
+        <div>{{ t('form2_title') }}</div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;font-size:9.5pt;margin-bottom:14px;line-height:1.4;">
+        <div>
+            <strong>{{ t('approved_by') }}</strong><br>
+            Институт директоры / Директор института _________ Ержанова Ж.К.<br>
+            «___» ____________ 2022 ж. / г.
+        </div>
+        <div style="text-align:right;">
+            <strong>{{ t('agreed_by') }}</strong><br>
+            АМЖБ жетекші маманы / Специалист УМУ _________<br>
+            «___» ____________ 2022 ж. / г.
+        </div>
+    </div>
+
+    <div style="text-align:center;margin-bottom:14px;">
+        <div style="font-size:11pt;font-weight:700;text-transform:uppercase;">{{ t('department_tag') }}</div>
+        <div style="font-size:13pt;font-weight:700;text-transform:uppercase;text-decoration:underline;margin:4px 0;">{{ p.teacher.full_name }}</div>
+        <div style="font-weight:700;font-size:10pt;">{{ t('teacher_load_title') }}</div>
+        <div style="font-size:9pt;color:#333;margin-top:3px;">
+            {{ t('position') }}: {{ p.teacher.position }} • {{ t('degree') }}: {{ p.teacher.degree }} • {{ t('rate') }}: {{ p.teacher.rate }} ({{ t('target_norm') }}: {{ p.target_year|num }} {{ t('credits_unit') }})
+        </div>
+    </div>
+
+    {% for sem_title, sem_items, sem_tot_lbl, sem_cr in [
+        (t('sem1_daytime'), p.sem1_items, t('sem1_total_label'), p.sem1_credits),
+        (t('sem2_daytime'), p.sem2_items, t('sem2_total_label'), p.sem2_credits)
+    ] %}
+    <div style="font-size:9.5pt;font-weight:700;text-transform:uppercase;margin:9px 0 4px;">{{ sem_title }}</div>
+    <table>
+        <colgroup>
+            <col style="width:4%"><col style="width:31%"><col style="width:7%"><col style="width:18%">
+            <col style="width:7%"><col style="width:10%"><col style="width:9%"><col style="width:7%"><col style="width:7%">
+        </colgroup>
+        <thead>
+            <tr>
+                <th>№</th><th>{{ t('course_name') }}</th><th>{{ t('credits_count') }}</th><th>{{ t('group') }}</th>
+                <th>Студ.</th><th>{{ t('lesson_type_col') }}</th><th>{{ t('control_col') }}</th><th>{{ t('credits_unit') }}</th><th>{{ t('hours') }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in sem_items %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td class="left">{{ item.discipline_name }}</td>
+                <td>{{ item.course_credits|num }}</td>
+                <td>{{ item.groups }}</td>
+                <td>{{ item.student_count }}</td>
+                <td>{% if item.has_lecture == 1 %}{{ t('with_lecture') }}{% else %}{{ t('without_lecture') }}{% endif %}</td>
+                <td>{% if item.exam_type == 1 %}{{ t('exam_test') }}{% elif item.exam_type == 0 %}{{ t('exam_oral') }}{% elif item.exam_type == 2 %}{{ t('exam_diff') }}{% else %}{{ t('exam_pass') }}{% endif %}</td>
+                <td style="font-weight:700;">{{ item.assigned_credits|num }}</td>
+                <td>{{ item.assigned_hours|num }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="9">—</td></tr>
+            {% endfor %}
+            <tr style="font-weight:700;background:#f3f4f6;">
+                <td colspan="7" style="text-align:right;">{{ sem_tot_lbl }}</td>
+                <td>{{ sem_cr|num }}</td>
+                <td>{{ (sem_cr * 30)|num }}</td>
+            </tr>
+        </tbody>
+    </table>
+    {% endfor %}
+
+    <table>
+        <tr style="font-weight:700;background:#e0f2fe;">
+            <td style="width:72%;text-align:right;">{{ t('year_total_label') }}</td>
+            <td style="width:14%;">{{ p.total_credits|num }} {{ t('credits_unit') }}</td>
+            <td style="width:14%;">{{ p.total_hours|num }} {{ t('acad_hours_short') }}</td>
+        </tr>
+    </table>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:20px;font-size:9.5pt;line-height:1.45;">
+        <div>Зав. ВШ / ЖМ жетекшісі:<br>_________ Бапиев И.М.</div>
+        <div style="text-align:center;">{{ t('reviewed_by') }}<br>_________ <strong>{{ p.teacher.short_name }}</strong></div>
+        <div style="text-align:right;">Директор института:<br>_________ Ержанова Ж.К.</div>
+    </div>
+</div>
+{% if not embed %}
+</div>
+<div class="float-actions">
+    <a href="{{ url_for('set_lang', lang='ru', next=request.path) }}" class="{{ 'on' if current_lang == 'ru' else '' }}">RU</a>
+    <a href="{{ url_for('set_lang', lang='kk', next=request.path) }}" class="{{ 'on' if current_lang == 'kk' else '' }}">KZ</a>
+    <a href="{{ url_for('report_form2_pdf', teacher_id=p.teacher.id) }}" class="dl">Скачать PDF</a>
+</div>
+<script>
+    function fit() {
+        const st = document.getElementById('paperStage'), sh = document.getElementById('paperSheet');
+        const sc = Math.min(1, (st.clientWidth) / 820);
+        sh.style.transform = sc < 1 ? `scale(${sc})` : '';
+        st.style.height = sc < 1 ? `${Math.ceil(sh.offsetHeight * sc)}px` : '';
+    }
+    addEventListener('resize', fit); fit();
+</script>
+</body>
+</html>{% endif %}

@@ -1,0 +1,534 @@
+"""Authenticated REST API for the UniLoad Telegram Mini App."""
+from functools import wraps
+from flask import Blueprint, Response, g, jsonify, render_template, request, session
+
+import config
+from database import migrate
+from i18n import get_current_lang
+from services.gsheets_service import export_google_sheets_csv
+from services.load_service import get_teacher_profile
+from services.bot_notify import _esc, describe_stream, describe_teacher, notify_action
+from services.pdf_service import build_form2_pdf, build_form3_pdf
+from services.report_service import generate_form3_csv, get_form_3_data
+from services.tma_auth import (
+    authenticate,
+    claim_first_admin,
+    make_download_token,
+    permissions_for,
+    redeem_invite_code,
+)
+from services.user_service import (
+    count_admins,
+    create_user,
+    delete_user,
+    ensure_default_users,
+    ensure_user_teacher_link,
+    list_users,
+    set_role,
+    unlink,
+)
+from services.workload_ops import (
+    OpError,
+    apply_plan,
+    bulk_assign,
+    candidates_for,
+    create_request,
+    delete_stream,
+    delete_teacher,
+    get_department_settings,
+    list_requests,
+    list_streams,
+    list_teachers,
+    quick_assign_stream,
+    resolve_request,
+    restore,
+    save_stream,
+    save_teacher,
+    set_allocations,
+    suggestions,
+    teacher_home,
+    transfer_share,
+    update_department_settings,
+)
+
+tma_bp = Blueprint('tma', __name__, url_prefix='/api/tma')
+
+
+@tma_bp.before_request
+def _before_tma():
+    migrate()
+    ensure_default_users()
+    q_lang = request.args.get('lang')
+    if q_lang in ('ru', 'kk'):
+        session['lang'] = q_lang
+    g.lang = session.get('lang', 'ru')
+    g.auth_status, g.auth_payload = authenticate()
+
+
+@tma_bp.errorhandler(OpError)
+def _handle_op_error(err):
+    return jsonify({'ok': False, 'error': err.code, 'params': err.params}), 400
+
+
+def require_perm(perm=None):
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            if g.auth_status != 'ok':
+                return jsonify({'ok': False, 'error': g.auth_status}), 401
+            user = g.auth_payload
+            if perm and perm not in permissions_for(user['role']):
+                return jsonify({'ok': False, 'error': 'forbidden'}), 403
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+def _actor(user):
+    return f"{user.get('full_name', 'user')} (#{user['id']})"
+
+
+def _build_bootstrap(lang):
+    if g.auth_status == 'unlinked':
+        return {'ok': True, 'auth_status': 'unlinked', 'lang': lang, 'info': g.auth_payload}
+
+    if g.auth_status != 'ok':
+        dev_users = []
+        if config.DEV_MODE:
+            dev_users = [
+                {'id': u['id'], 'full_name': u['full_name'], 'role': u['role'], 'teacher_id': u['teacher_id']}
+                for u in list_users()
+            ]
+        return {
+            'ok': True,
+            'auth_status': 'anonymous',
+            'lang': lang,
+            'dev_mode': config.DEV_MODE,
+            'dev_users': dev_users,
+        }
+
+    user = g.auth_payload
+    perms = permissions_for(user['role'])
+    dl_token = make_download_token(user['id'])
+    payload = {
+        'ok': True,
+        'auth_status': 'ok',
+        'lang': lang,
+        'user': user,
+        'permissions': perms,
+        'dl_token': dl_token,
+        'department': get_department_settings(lang),
+        'dev_can_switch': bool(config.DEV_MODE and user.get('auth_source') == 'dev'),
+    }
+
+    if 'view_all' in perms:
+        payload['streams'] = list_streams(lang)
+        payload['teachers'] = list_teachers(lang)
+        payload['suggestions'] = suggestions(lang) if 'assign' in perms else []
+        payload['inbox_pending'] = (
+            sum(1 for r in list_requests(lang) if r['status'] == 'pending') if 'inbox' in perms else 0
+        )
+    else:
+        if user.get('role') == 'teacher' and not user.get('teacher_id'):
+            user['teacher_id'] = ensure_user_teacher_link(user['id'])
+        payload['home'] = teacher_home(user['teacher_id'], lang) if user.get('teacher_id') else None
+
+    return payload
+
+
+@tma_bp.route('/bootstrap')
+def bootstrap():
+    return jsonify(_build_bootstrap(get_current_lang()))
+
+
+@tma_bp.route('/lang', methods=['POST'])
+def switch_lang():
+    data = request.get_json(silent=True) or {}
+    lang = data.get('lang', 'ru')
+    if lang in ('ru', 'kk'):
+        session['lang'] = lang
+        g.lang = lang
+    return jsonify(_build_bootstrap(g.lang))
+
+
+@tma_bp.route('/claim-admin', methods=['POST'])
+def api_claim_admin():
+    user = claim_first_admin()
+    if not user:
+        return jsonify({'ok': False, 'error': 'admin_already_linked'}), 403
+    g.auth_status, g.auth_payload = 'ok', user
+    return jsonify(_build_bootstrap(get_current_lang()))
+
+
+@tma_bp.route('/redeem-invite', methods=['POST'])
+def api_redeem_invite():
+    data = request.get_json(silent=True) or {}
+    user = redeem_invite_code(data.get('code', ''))
+    if not user:
+        return jsonify({'ok': False, 'error': 'invalid_invite'}), 400
+    g.auth_status, g.auth_payload = 'ok', user
+    return jsonify(_build_bootstrap(get_current_lang()))
+
+
+@tma_bp.route('/dev-login', methods=['POST'])
+def api_dev_login():
+    # Strictly disabled in production OR when real Telegram initData is present
+    if not config.DEV_MODE or request.headers.get('X-Telegram-Init-Data'):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    data = request.get_json(silent=True) or {}
+    uid = data.get('user_id')
+    if not uid:
+        session.pop('dev_user_id', None)
+        g.auth_status, g.auth_payload = 'anonymous', {'dev_mode': True}
+        return jsonify(_build_bootstrap(get_current_lang()))
+    session['dev_user_id'] = int(uid)
+    g.auth_status, g.auth_payload = authenticate()
+    return jsonify(_build_bootstrap(get_current_lang()))
+
+
+@tma_bp.route('/stream/<int:item_id>/candidates')
+@require_perm('view_all')
+def api_stream_candidates(item_id):
+    lang = get_current_lang()
+    stream, top, all_ranked = candidates_for(item_id, lang, limit=3)
+    return jsonify({'ok': True, 'stream': stream, 'top': top, 'all': all_ranked})
+
+
+@tma_bp.route('/assign', methods=['POST'])
+@require_perm('assign')
+def api_assign():
+    data = request.get_json(silent=True) or {}
+    item_id = int(data['item_id'])
+    teacher_id = int(data['teacher_id'])
+    replace_tid = data.get('replace_teacher_id')
+    snap = quick_assign_stream(item_id, teacher_id, _actor(g.auth_payload), replace_tid)
+    notify_action(
+        g.auth_payload,
+        f"📌 <b>Назначение</b>: {describe_teacher(teacher_id)} → {describe_stream(item_id)}\n👤 {_esc(_actor(g.auth_payload))}",
+        target_teacher_ids=[teacher_id, replace_tid],
+    )
+    return jsonify({'ok': True, 'undo': snap, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/allocations', methods=['POST'])
+@require_perm('assign')
+def api_set_allocations():
+    data = request.get_json(silent=True) or {}
+    item_id = int(data['item_id'])
+    allocs = data.get('allocations') or []
+    snap = set_allocations(item_id, allocs, _actor(g.auth_payload))
+    tids = [int(a['teacher_id']) for a in allocs if a.get('teacher_id')]
+    names = ', '.join(describe_teacher(t) for t in tids) if tids else 'Снято'
+    notify_action(
+        g.auth_payload,
+        f"✏️ <b>Распределение потока</b>: {describe_stream(item_id)} → {names}\n👤 {_esc(_actor(g.auth_payload))}",
+        target_teacher_ids=tids,
+    )
+    return jsonify({'ok': True, 'undo': snap, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/bulk-assign', methods=['POST'])
+@require_perm('assign')
+def api_bulk_assign():
+    data = request.get_json(silent=True) or {}
+    item_ids = data.get('item_ids') or []
+    teacher_id = int(data['teacher_id'])
+    mode = data.get('mode', 'smart')
+    snap = bulk_assign(item_ids, teacher_id, _actor(g.auth_payload), mode=mode)
+    notify_action(
+        g.auth_payload,
+        f"📦 <b>Пакетное назначение</b>: {len(item_ids)} поток(ов) → {describe_teacher(teacher_id)}\n👤 {_esc(_actor(g.auth_payload))}",
+        target_teacher_ids=[teacher_id],
+    )
+    return jsonify({'ok': True, 'undo': snap, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/transfer', methods=['POST'])
+@require_perm('assign')
+def api_transfer():
+    data = request.get_json(silent=True) or {}
+    item_id = int(data['item_id'])
+    from_tid = int(data['from_teacher_id'])
+    to_tid = int(data['to_teacher_id'])
+    snap = transfer_share(
+        item_id,
+        from_tid,
+        to_tid,
+        _actor(g.auth_payload),
+    )
+    notify_action(
+        g.auth_payload,
+        f"🔄 <b>Передача нагрузки</b>: {describe_stream(item_id)}\n{describe_teacher(from_tid)} → {describe_teacher(to_tid)}\n👤 {_esc(_actor(g.auth_payload))}",
+        target_teacher_ids=[from_tid, to_tid],
+    )
+    return jsonify({'ok': True, 'undo': snap, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/apply-plan', methods=['POST'])
+@require_perm('assign')
+def api_apply_plan():
+    data = request.get_json(silent=True) or {}
+    actions = data.get('actions') or []
+    snap = apply_plan(actions, _actor(g.auth_payload))
+    notify_action(
+        g.auth_payload,
+        f"⚡ <b>Автобалансировка</b>: применено шагов — {len(actions)}\n👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, 'undo': snap, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/undo', methods=['POST'])
+@require_perm('assign')
+def api_undo():
+    data = request.get_json(silent=True) or {}
+    snap = data.get('snapshot') or {}
+    restore(snap, _actor(g.auth_payload))
+    notify_action(
+        g.auth_payload,
+        f"↩️ <b>Отмена действия</b>: распределение возвращено назад\n👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/teacher/<int:teacher_id>')
+@require_perm()
+def api_teacher_detail(teacher_id):
+    user = g.auth_payload
+    perms = permissions_for(user['role'])
+    if 'view_all' not in perms and user.get('teacher_id') != teacher_id:
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    data = teacher_home(teacher_id, get_current_lang())
+    data['dl_token'] = make_download_token(user['id'])
+    return jsonify({'ok': True, **data})
+
+
+@tma_bp.route('/my/request', methods=['POST'])
+@require_perm()
+def api_my_request():
+    user = g.auth_payload
+    tid = user.get('teacher_id')
+    if not tid:
+        return jsonify({'ok': False, 'error': 'no_teacher_profile'}), 400
+    data = request.get_json(silent=True) or {}
+    kind = data.get('kind', 'comment')
+    msg = data.get('message', '')
+    create_request(tid, kind, msg, data.get('item_id'))
+    if kind == 'approve_load':
+        notify_action(user, f"✅ <b>Нагрузка подтверждена</b>\n👤 {_esc(_actor(user))}")
+    else:
+        notify_action(user, f"💬 <b>Заявка от преподавателя</b>\n👤 {_esc(_actor(user))}\n📝 {_esc(msg)}")
+    return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/inbox')
+@require_perm('inbox')
+def api_inbox():
+    return jsonify({'ok': True, 'items': list_requests(get_current_lang())})
+
+
+@tma_bp.route('/inbox/<int:req_id>', methods=['POST'])
+@require_perm('inbox')
+def api_inbox_resolve(req_id):
+    data = request.get_json(silent=True) or {}
+    st = data.get('status', 'approved')
+    resolve_request(req_id, st)
+    items = list_requests(get_current_lang())
+    req_row = next((r for r in items if r['id'] == req_id), None)
+    st_label = 'Принято' if st == 'approved' else 'Отклонено'
+    notify_action(
+        g.auth_payload,
+        f"📩 <b>Статус заявки: {st_label}</b>\n👤 {_esc(_actor(g.auth_payload))}",
+        target_teacher_ids=[req_row['teacher_id']] if req_row else None,
+    )
+    return jsonify({'ok': True, 'items': items})
+
+
+@tma_bp.route('/users')
+@require_perm('manage_users')
+def api_users():
+    return jsonify({'ok': True, 'users': list_users()})
+
+
+@tma_bp.route('/users', methods=['POST'])
+@require_perm('manage_users')
+def api_user_create():
+    data = request.get_json(silent=True) or {}
+    try:
+        create_user(data.get('full_name'), data.get('role', 'viewer'), data.get('teacher_id'))
+    except ValueError as err:
+        return jsonify({'ok': False, 'error': str(err)}), 400
+    notify_action(
+        g.auth_payload,
+        f"🔑 <b>Выдан доступ</b>: {_esc(data.get('full_name'))} ({_esc(data.get('role', 'viewer'))})\n👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, 'users': list_users()})
+
+
+@tma_bp.route('/users/<int:uid>/role', methods=['POST'])
+@require_perm('manage_users')
+def api_user_role(uid):
+    data = request.get_json(silent=True) or {}
+    new_role = data.get('role', '')
+    users = {u['id']: u for u in list_users()}
+    target = users.get(uid)
+    if not target:
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    if target['role'] == 'admin' and new_role != 'admin' and count_admins() <= 1:
+        return jsonify({'ok': False, 'error': 'last_admin'}), 400
+    set_role(uid, new_role)
+    return jsonify({'ok': True, 'users': list_users()})
+
+
+@tma_bp.route('/users/<int:uid>/unlink', methods=['POST'])
+@require_perm('manage_users')
+def api_user_unlink(uid):
+    unlink(uid)
+    return jsonify({'ok': True, 'users': list_users()})
+
+
+@tma_bp.route('/users/<int:uid>', methods=['DELETE'])
+@require_perm('manage_users')
+def api_user_delete(uid):
+    try:
+        delete_user(uid)
+    except ValueError as err:
+        return jsonify({'ok': False, 'error': str(err)}), 400
+    return jsonify({'ok': True, 'users': list_users()})
+
+
+@tma_bp.route('/teachers', methods=['POST'])
+@tma_bp.route('/teachers/<int:tid>', methods=['POST'])
+@require_perm('assign')
+def api_teacher_save(tid=None):
+    data = request.get_json(silent=True) or {}
+    saved_id = save_teacher(data, _actor(g.auth_payload), teacher_id=tid)
+    action_lbl = 'Обновлена карточка ППС' if tid else 'Добавлен преподаватель/вакансия'
+    notify_action(
+        g.auth_payload,
+        f"👥 <b>{action_lbl}</b>: {describe_teacher(saved_id)}\n👤 {_esc(_actor(g.auth_payload))}",
+        target_teacher_ids=[saved_id],
+    )
+    return jsonify({'ok': True, 'teacher_id': saved_id, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/teachers/<int:tid>', methods=['DELETE'])
+@require_perm('assign')
+def api_teacher_delete(tid):
+    name = describe_teacher(tid)
+    delete_teacher(tid, _actor(g.auth_payload))
+    notify_action(
+        g.auth_payload,
+        f"🗑 <b>Удалена карточка ППС</b>: {name}\n👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/streams', methods=['POST'])
+@tma_bp.route('/streams/<int:iid>', methods=['POST'])
+@require_perm('assign')
+def api_stream_save(iid=None):
+    data = request.get_json(silent=True) or {}
+    saved_id = save_stream(data, _actor(g.auth_payload), item_id=iid)
+    action_lbl = 'Обновлён поток' if iid else 'Добавлен поток'
+    notify_action(
+        g.auth_payload,
+        f"📚 <b>{action_lbl}</b>: {describe_stream(saved_id)}\n👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, 'item_id': saved_id, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/streams/<int:iid>', methods=['DELETE'])
+@require_perm('assign')
+def api_stream_delete(iid):
+    desc = describe_stream(iid)
+    delete_stream(iid, _actor(g.auth_payload))
+    notify_action(
+        g.auth_payload,
+        f"🗑 <b>Удалён поток</b>: {desc}\n👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/department', methods=['POST'])
+@require_perm('assign')
+def api_department_save():
+    data = request.get_json(silent=True) or {}
+    update_department_settings(data, _actor(g.auth_payload))
+    return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/reports/form3')
+@require_perm('reports')
+def api_form3():
+    return jsonify({'ok': True, 'form3': get_form_3_data()})
+
+
+@tma_bp.route('/export/gsheets')
+@require_perm('reports')
+def api_export_gsheets():
+    csv_data = '\ufeff' + export_google_sheets_csv()
+    return Response(
+        csv_data,
+        mimetype='text/csv; charset=utf-8',
+        headers={'Content-Disposition': 'attachment; filename=uniload_google_sheets.csv'},
+    )
+
+
+@tma_bp.route('/export/form3-csv')
+@require_perm('reports')
+def api_export_form3_csv():
+    csv_data = '\ufeff' + generate_form3_csv()
+    return Response(
+        csv_data,
+        mimetype='text/csv; charset=utf-8',
+        headers={'Content-Disposition': 'attachment; filename=forma_3_uniload.csv'},
+    )
+
+
+@tma_bp.route('/pdf/form3.pdf')
+@require_perm('reports')
+def api_pdf_form3():
+    pdf_bytes = build_form3_pdf(get_current_lang())
+    return Response(
+        pdf_bytes,
+        mimetype='application/pdf',
+        headers={'Content-Disposition': 'attachment; filename=forma_3_kafedra.pdf'},
+    )
+
+
+@tma_bp.route('/pdf/form2/<int:teacher_id>.pdf')
+@require_perm()
+def api_pdf_form2(teacher_id):
+    user = g.auth_payload
+    perms = permissions_for(user['role'])
+    if 'view_all' not in perms and user.get('teacher_id') != teacher_id:
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    pdf_bytes = build_form2_pdf(teacher_id, get_current_lang())
+    if not pdf_bytes:
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    return Response(
+        pdf_bytes,
+        mimetype='application/pdf',
+        headers={'Content-Disposition': f'attachment; filename=forma_2_teacher_{teacher_id}.pdf'},
+    )
+
+
+@tma_bp.route('/sheet/form3')
+@require_perm('reports')
+def api_sheet_form3():
+    html = render_template('report_form3.html', form3=get_form_3_data(), embed=True)
+    return jsonify({'ok': True, 'html': html, 'width': 1060})
+
+
+@tma_bp.route('/sheet/form2/<int:teacher_id>')
+@require_perm()
+def api_sheet_form2(teacher_id):
+    user = g.auth_payload
+    perms = permissions_for(user['role'])
+    if 'view_all' not in perms and user.get('teacher_id') != teacher_id:
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    profile = get_teacher_profile(teacher_id)
+    if not profile:
+        return jsonify({'ok': False, 'error': 'not_found'}), 404
+    html = render_template('report_form2.html', p=profile, embed=True)
+    return jsonify({'ok': True, 'html': html, 'width': 820})

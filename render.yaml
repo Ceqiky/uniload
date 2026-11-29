@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: uniload-app
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT
+    envVars:
+      - key: UNILOAD_DEV
+        value: "0"
+      - key: BOT_USERNAME
+        value: uniload_coursovaya_bot
+      - key: APP_SHORT_NAME
+        value: app
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true

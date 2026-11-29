@@ -1,0 +1,376 @@
+import hashlib
+import hmac
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+from urllib.parse import urlencode
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
+import config
+import database
+from app import app
+from database import get_db
+from seed_data import seed_database
+from services.user_service import ensure_default_users
+
+
+TEST_BOT_TOKEN = '123456789:AAExampleSecretBotTokenForHmacTests'
+
+
+def sign_init_data(user_dict, bot_token=TEST_BOT_TOKEN, auth_date=None, start_param=None):
+    params = {
+        'auth_date': str(int(time.time()) if auth_date is None else auth_date),
+        'query_id': 'AAHdF6IQAAAAAN0XohDhrOrc',
+        'user': json.dumps(user_dict, ensure_ascii=False, separators=(',', ':')),
+    }
+    if start_param:
+        params['start_param'] = start_param
+    check_string = '\n'.join(f'{k}={params[k]}' for k in sorted(params))
+    secret = hmac.new(b'WebAppData', bot_token.encode(), hashlib.sha256).digest()
+    params['hash'] = hmac.new(secret, check_string.encode(), hashlib.sha256).hexdigest()
+    return urlencode(params)
+
+
+class TestTMAAndRBAC(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._orig_db = database.DB_PATH
+        cls._orig_token = config.BOT_TOKEN
+        cls._orig_dev = config.DEV_MODE
+
+        cls._tmp = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
+        cls._tmp.close()
+        database.DB_PATH = cls._tmp.name
+        config.BOT_TOKEN = TEST_BOT_TOKEN
+        config.DEV_MODE = False
+
+        seed_database()
+        database.migrate()
+        ensure_default_users()
+
+        app.config['TESTING'] = True
+        cls.client = app.test_client()
+
+    @classmethod
+    def tearDownClass(cls):
+        database.DB_PATH = cls._orig_db
+        config.BOT_TOKEN = cls._orig_token
+        config.DEV_MODE = cls._orig_dev
+        try:
+            os.unlink(cls._tmp.name)
+        except OSError:
+            pass
+
+    def test_01_mobile_shell_renders(self):
+        r = self.client.get('/mobile')
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b'UniLoad', r.data)
+        self.assertIn(b'/static/js/tma.js', r.data)
+
+    def test_02_forged_or_expired_initdata_rejected(self):
+        # Forged signature -> treated as anonymous, 401 on protected endpoint
+        bad = sign_init_data({'id': 900001, 'first_name': 'Eve'}, bot_token='wrong_token')
+        r = self.client.get('/api/tma/bootstrap', headers={'X-Telegram-Init-Data': bad})
+        self.assertEqual(r.get_json()['auth_status'], 'anonymous')
+
+        # Expired initData -> rejected
+        old = sign_init_data({'id': 900001, 'first_name': 'Eve'}, auth_date=int(time.time()) - 999999)
+        r = self.client.get('/api/tma/bootstrap', headers={'X-Telegram-Init-Data': old})
+        self.assertEqual(r.get_json()['auth_status'], 'anonymous')
+
+    def test_03_first_admin_claim_only_once(self):
+        admin_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700001, 'first_name': 'Head', 'username': 'head_vt'})}
+        # Before claim -> unlinked with setup_available=True
+        r = self.client.get('/api/tma/bootstrap', headers=admin_hdr)
+        body = r.get_json()
+        self.assertEqual(body['auth_status'], 'unlinked')
+        self.assertTrue(body['info']['setup_available'])
+
+        # First claim succeeds
+        r = self.client.post('/api/tma/claim-admin', headers=admin_hdr)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()['user']['role'], 'admin')
+
+        # Second stranger CANNOT claim admin anymore!
+        stranger_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700999, 'first_name': 'Stranger'})}
+        r = self.client.post('/api/tma/claim-admin', headers=stranger_hdr)
+        self.assertEqual(r.status_code, 403)
+
+    def test_04_streams_unique_and_split_bulk_undo(self):
+        admin_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700001, 'first_name': 'Head'})}
+        boot = self.client.get('/api/tma/bootstrap', headers=admin_hdr).get_json()
+        self.assertEqual(boot['auth_status'], 'ok')
+        streams = boot['streams']
+        # Must equal distinct load_items count (113), no LEFT JOIN duplicates!
+        ids = [s['id'] for s in streams]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(len(ids), 113)
+        self.assertGreater(len(boot['suggestions']), 0)
+
+        target_stream = streams[0]
+        t1, t2 = boot['teachers'][0]['id'], boot['teachers'][1]['id']
+        half = round(target_stream['credits'] / 2, 1)
+        rest = round(target_stream['credits'] - half, 1)
+
+        # Split stream across 2 co-teachers
+        r = self.client.post(
+            '/api/tma/allocations',
+            headers=admin_hdr,
+            json={'item_id': target_stream['id'], 'allocations': [
+                {'teacher_id': t1, 'credits': half},
+                {'teacher_id': t2, 'credits': rest},
+            ]},
+        )
+        self.assertEqual(r.status_code, 200)
+        res = r.get_json()
+        updated = next(s for s in res['streams'] if s['id'] == target_stream['id'])
+        self.assertEqual(len(updated['allocations']), 2)
+
+        # Over-capacity split must fail with 400 over_capacity
+        bad_r = self.client.post(
+            '/api/tma/allocations',
+            headers=admin_hdr,
+            json={'item_id': target_stream['id'], 'allocations': [
+                {'teacher_id': t1, 'credits': target_stream['credits'] + 5},
+            ]},
+        )
+        self.assertEqual(bad_r.status_code, 400)
+        self.assertEqual(bad_r.get_json()['error'], 'over_capacity')
+
+        # Undo restores previous allocations
+        u = self.client.post('/api/tma/undo', headers=admin_hdr, json={'snapshot': res['undo']})
+        self.assertEqual(u.status_code, 200)
+        restored = next(s for s in u.get_json()['streams'] if s['id'] == target_stream['id'])
+        self.assertEqual(len(restored['allocations']), len(target_stream['allocations']))
+
+        # Bulk assign 3 streams + undo
+        bulk_ids = [streams[1]['id'], streams[2]['id'], streams[3]['id']]
+        b = self.client.post(
+            '/api/tma/bulk-assign',
+            headers=admin_hdr,
+            json={'item_ids': bulk_ids, 'teacher_id': t1, 'mode': 'replace'},
+        )
+        self.assertEqual(b.status_code, 200)
+        self.client.post('/api/tma/undo', headers=admin_hdr, json={'snapshot': b.get_json()['undo']})
+
+    def test_05_invite_linking_and_strict_teacher_rbac(self):
+        # Fetch teacher invite code from DB
+        conn = get_db()
+        t_user = conn.execute("SELECT id, invite_code, teacher_id FROM users WHERE role = 'teacher' LIMIT 1").fetchone()
+        conn.close()
+
+        teacher_hdr = {
+            'X-Telegram-Init-Data': sign_init_data(
+                {'id': 800111, 'first_name': 'Teacher', 'username': 'bereke_t'},
+                start_param=f"inv_{t_user['invite_code']}",
+            )
+        }
+        boot = self.client.get('/api/tma/bootstrap', headers=teacher_hdr).get_json()
+        self.assertEqual(boot['auth_status'], 'ok')
+        self.assertEqual(boot['user']['role'], 'teacher')
+        self.assertIn('home', boot)
+        self.assertNotIn('streams', boot)  # Teacher never gets department management feed!
+
+        # Replay of used invite code by another Telegram account must NOT link!
+        attacker_hdr = {
+            'X-Telegram-Init-Data': sign_init_data(
+                {'id': 800222, 'first_name': 'Attacker'},
+                start_param=f"inv_{t_user['invite_code']}",
+            )
+        }
+        att_boot = self.client.get('/api/tma/bootstrap', headers=attacker_hdr).get_json()
+        self.assertEqual(att_boot['auth_status'], 'unlinked')
+
+        # Teacher CANNOT assign, split, bulk-assign, or manage users (403 Forbidden)
+        for ep, payload in [
+            ('/api/tma/assign', {'item_id': 1, 'teacher_id': 1}),
+            ('/api/tma/allocations', {'item_id': 1, 'allocations': []}),
+            ('/api/tma/bulk-assign', {'item_ids': [1], 'teacher_id': 1}),
+        ]:
+            resp = self.client.post(ep, headers=teacher_hdr, json=payload)
+            self.assertEqual(resp.status_code, 403)
+        self.assertEqual(self.client.get('/api/tma/users', headers=teacher_hdr).status_code, 403)
+
+        # Teacher CAN confirm own load & submit note
+        ok_req = self.client.post(
+            '/api/tma/my/request',
+            headers=teacher_hdr,
+            json={'kind': 'approve_load', 'message': 'Подтверждаю'},
+        )
+        self.assertEqual(ok_req.status_code, 200)
+
+    def test_06_viewer_reports_and_bilingual_switch(self):
+        conn = get_db()
+        v_user = conn.execute("SELECT invite_code FROM users WHERE role = 'viewer' LIMIT 1").fetchone()
+        conn.close()
+
+        viewer_hdr = {
+            'X-Telegram-Init-Data': sign_init_data(
+                {'id': 800333, 'first_name': 'Methodist'},
+                start_param=f"inv_{v_user['invite_code']}",
+            )
+        }
+        boot = self.client.get('/api/tma/bootstrap', headers=viewer_hdr).get_json()
+        self.assertEqual(boot['user']['role'], 'viewer')
+        self.assertIn('streams', boot)
+
+        # Viewer cannot modify load
+        self.assertEqual(
+            self.client.post('/api/tma/assign', headers=viewer_hdr, json={'item_id': 1, 'teacher_id': 1}).status_code,
+            403,
+        )
+
+        # Signed download token works without headers (for external Safari CSV & PDF exports)
+        dl = boot['dl_token']
+        csv_r = self.client.get(f'/api/tma/export/gsheets?dl_token={dl}')
+        self.assertEqual(csv_r.status_code, 200)
+        self.assertIn('text/csv', csv_r.headers['Content-Type'])
+
+        pdf3 = self.client.get(f'/api/tma/pdf/form3.pdf?dl_token={dl}')
+        self.assertEqual(pdf3.status_code, 200)
+        self.assertEqual(pdf3.headers['Content-Type'], 'application/pdf')
+        self.assertTrue(pdf3.data.startswith(b'%PDF'))
+
+        pdf2 = self.client.get(f'/api/tma/pdf/form2/1.pdf?dl_token={dl}')
+        self.assertEqual(pdf2.status_code, 200)
+        self.assertTrue(pdf2.data.startswith(b'%PDF'))
+
+        sh3 = self.client.get('/api/tma/sheet/form3', headers=viewer_hdr).get_json()
+        self.assertTrue(sh3['ok'])
+        self.assertIn('a4-paper', sh3['html'])
+
+        # Instant language switch RU -> KK
+        kk = self.client.post('/api/tma/lang', headers=viewer_hdr, json={'lang': 'kk'}).get_json()
+        self.assertEqual(kk['lang'], 'kk')
+        self.client.post('/api/tma/lang', headers=viewer_hdr, json={'lang': 'ru'})
+
+    def test_07_dynamic_crud_teachers_vacancies_streams_roles(self):
+        admin_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700001, 'first_name': 'Head'})}
+
+        # 1. Create a new stream
+        s_res = self.client.post('/api/tma/streams', headers=admin_hdr, json={
+            'discipline_ru': 'Машинное обучение',
+            'discipline_kk': 'Машиналық оқыту',
+            'groups': 'ИИ-24',
+            'students': 28,
+            'credits': 6.0,
+            'semester': 1,
+            'with_lecture': True,
+            'level': 1,
+        }).get_json()
+        self.assertTrue(s_res['ok'])
+        new_item_id = s_res['item_id']
+
+        # 2. Create an open vacancy & assign the new stream to it
+        v_res = self.client.post('/api/tma/teachers', headers=admin_hdr, json={
+            'full_name': 'Вакансия ML',
+            'position': 'Доцент',
+            'degree': 'PhD',
+            'rate': 1.0,
+            'target': 65,
+            'competencies': 'Машинное обучение, Python',
+            'is_vacancy': True,
+        }).get_json()
+        self.assertTrue(v_res['ok'])
+        vac_tid = v_res['teacher_id']
+
+        self.client.post('/api/tma/assign', headers=admin_hdr, json={
+            'item_id': new_item_id,
+            'teacher_id': vac_tid,
+        })
+
+        # 3. Hire a real person onto that vacancy -> keeps stream assignment & creates user invite!
+        hire_res = self.client.post(f'/api/tma/teachers/{vac_tid}', headers=admin_hdr, json={
+            'full_name': 'Ахметов Серик Канатович',
+            'position': 'Доцент',
+            'degree': 'PhD',
+            'rate': 1.0,
+            'target': 65,
+            'competencies': 'Машинное обучение, Python',
+            'is_vacancy': False,
+            'role': 'teacher',
+        }).get_json()
+        hired_t = next(t for t in hire_res['teachers'] if t['id'] == vac_tid)
+        self.assertFalse(hired_t['is_vacancy'])
+        self.assertEqual(hired_t['short_name'], 'Ахметов С.К.')
+        self.assertEqual(hired_t['year'], 6.0)
+
+        users_list = self.client.get('/api/tma/users', headers=admin_hdr).get_json()['users']
+        hired_u = next((u for u in users_list if u['teacher_id'] == vac_tid), None)
+        self.assertIsNotNone(hired_u)
+        self.assertIn('startapp=inv_', hired_u['invite_link'])
+
+        # 4. Change hired user's role to viewer & back to teacher; sole admin cannot be demoted
+        r_role = self.client.post(f"/api/tma/users/{hired_u['id']}/role", headers=admin_hdr, json={'role': 'viewer'})
+        self.assertEqual(r_role.status_code, 200)
+        sole_admin = next(u for u in users_list if u['role'] == 'admin')
+        demote_sole = self.client.post(f"/api/tma/users/{sole_admin['id']}/role", headers=admin_hdr, json={'role': 'teacher'})
+        self.assertEqual(demote_sole.status_code, 400)
+
+        # 5. Delete teacher & stream cleanly
+        del_t = self.client.delete(f'/api/tma/teachers/{vac_tid}', headers=admin_hdr).get_json()
+        self.assertTrue(del_t['ok'])
+        freed_stream = next(s for s in del_t['streams'] if s['id'] == new_item_id)
+        self.assertEqual(freed_stream['status'], 'free')
+
+        del_s = self.client.delete(f'/api/tma/streams/{new_item_id}', headers=admin_hdr).get_json()
+        self.assertTrue(del_s['ok'])
+
+    def test_08_invite_route_and_auto_teacher_card(self):
+        # /m route used by BotFather direct link must return 200
+        m_resp = self.client.get('/m?tgWebAppStartParam=inv_test123')
+        self.assertEqual(m_resp.status_code, 200)
+
+        # Creating a teacher-role user without teacher_id auto-creates a teacher card
+        admin_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700001, 'first_name': 'Head'})}
+        u_res = self.client.post('/api/tma/users', headers=admin_hdr, json={
+            'full_name': 'Урал Серик',
+            'role': 'teacher',
+        }).get_json()
+        self.assertTrue(u_res['ok'])
+        created = next(u for u in u_res['users'] if u['full_name'] == 'Урал Серик')
+        self.assertIsNotNone(created['teacher_id'])
+
+        # Redeem invite via start_param and verify bootstrap returns home (not None)
+        code = created['invite_link'].split('inv_')[-1]
+        t_hdr = {
+            'X-Telegram-Init-Data': sign_init_data(
+                {'id': 900111, 'first_name': 'Ural'},
+                start_param=f'inv_{code}',
+            )
+        }
+        boot = self.client.get('/api/tma/bootstrap', headers=t_hdr).get_json()
+        self.assertEqual(boot['auth_status'], 'ok')
+        self.assertIsNotNone(boot['home'])
+        self.assertEqual(boot['home']['teacher']['full_name'], 'Урал Серик')
+
+    def test_09_bot_chat_notifications_on_actions(self):
+        from unittest.mock import patch
+        sent = []
+
+        def fake_send(chat_id, text):
+            sent.append((chat_id, text))
+
+        admin_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700001, 'first_name': 'Head'})}
+        with patch('services.bot_notify.send_telegram_message', side_effect=fake_send):
+            # Clear stream 1 first, then assign 2 teachers sequentially via 1-tap /api/tma/assign
+            self.client.post('/api/tma/allocations', headers=admin_hdr, json={'item_id': 1, 'allocations': []})
+            r1 = self.client.post('/api/tma/assign', headers=admin_hdr, json={'item_id': 1, 'teacher_id': 2}).get_json()
+            self.assertTrue(r1['ok'])
+            s1 = next(s for s in r1['streams'] if s['id'] == 1)
+            self.assertEqual(len(s1['allocations']), 1)
+
+            r2 = self.client.post('/api/tma/assign', headers=admin_hdr, json={'item_id': 1, 'teacher_id': 3}).get_json()
+            self.assertTrue(r2['ok'])
+            s2 = next(s for s in r2['streams'] if s['id'] == 1)
+            self.assertEqual(len(s2['allocations']), 2)
+            self.assertAlmostEqual(sum(a['credits'] for a in s2['allocations']), s2['credits'])
+        self.assertTrue(any(cid == 700001 and 'Назначение' in txt for cid, txt in sent))
+
+
+if __name__ == '__main__':
+    unittest.main()
