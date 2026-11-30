@@ -1101,3 +1101,149 @@ html.kb-open .app-scroll {
     cursor: pointer;
     white-space: nowrap;
 }
+
+/* =====================================================================
+   Motion system — Apple-style springs, GPU-only (transform / opacity)
+   ===================================================================== */
+:root {
+    --spring-out: cubic-bezier(0.25, 1, 0.5, 1);
+    --topbar-h: 0px;
+}
+
+/* Cascade entrance: only on real view changes (class toggled from JS) */
+@keyframes rise-in {
+    from { opacity: 0; transform: translate3d(0, 14px, 0); }
+    to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes meter-grow {
+    from { transform: scaleX(0); }
+    to   { transform: scaleX(1); }
+}
+@keyframes ring-draw {
+    from { stroke-dashoffset: var(--ring-c); }
+}
+
+.screen.animate .card,
+.screen.animate .swipe-card,
+.screen.animate .kpi-box,
+.screen.animate .hero-card,
+.screen.animate .dash-card,
+.screen.animate .profile-hero,
+.screen.animate .segmented {
+    animation: rise-in 0.42s var(--spring-out) both;
+    animation-delay: calc(var(--i, 0) * 25ms);
+}
+.screen.animate .meter > span {
+    transform-origin: left center;
+    animation: meter-grow 0.7s var(--spring-out) both;
+    animation-delay: calc(var(--i, 0) * 25ms + 120ms);
+}
+.screen.animate .ring-fg {
+    animation: ring-draw 0.9s var(--spring-out) both;
+    animation-delay: 80ms;
+}
+
+/* Tap feedback: instant press, springy release */
+.card, .btn, .chip, .tab-btn, .segmented button, .picker-item, .link-btn, .a4-nav-btn {
+    transition: transform 0.38s var(--spring-out), opacity 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+.btn:active, .chip:active, .tab-btn:active, .segmented button:active, .picker-item:active {
+    transform: scale(0.97);
+    transition-duration: 0.08s;
+}
+.card.tap:active { transform: scale(0.975); transition-duration: 0.08s; }
+.tab-btn svg, .tab-btn .tab-avatar { transition: transform 0.4s var(--spring-out); }
+.tab-btn.active svg, .tab-btn.active .tab-avatar { transform: translate3d(0, -1px, 0) scale(1.08); }
+
+/* Touch targets (Apple HIG 44pt) */
+.segmented button { min-height: 40px; }
+.chip { min-height: 36px; position: relative; }
+.chip::after { content: ''; position: absolute; inset: -4px -2px; } /* hit area → 44px */
+.link-btn { min-height: 44px; padding: 0 4px; display: inline-flex; align-items: center; }
+.tab-btn { min-height: 49px; }
+
+/* Sheet & backdrop use the softer spring */
+.sheet { transition: transform 0.46s var(--spring-out); }
+.backdrop { transition: opacity 0.3s ease; }
+
+/* Sticky section headers (semesters) */
+.list-section { position: relative; }
+.sticky-head {
+    position: sticky;
+    top: var(--topbar-h);
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 -14px 8px;
+    padding: 7px 14px;
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(18px);
+    -webkit-backdrop-filter: saturate(180%) blur(18px);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 0.5px solid var(--sep);
+}
+
+/* Unassigned stream call-to-action */
+.assign-cta {
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+}
+
+/* Balance dashboard */
+.dash-card {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: var(--surface);
+    border: 0.5px solid var(--sep);
+    border-radius: var(--radius-lg);
+    padding: 14px 16px;
+    margin-bottom: 10px;
+}
+.dash-ring { position: relative; width: 76px; height: 76px; flex-shrink: 0; }
+.dash-ring svg { transform: rotate(-90deg); }
+.ring-bg { fill: none; stroke: var(--surface-2); stroke-width: 8; }
+.ring-fg { fill: none; stroke-width: 8; stroke-linecap: round; }
+.ring-val {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: var(--fs-lg);
+    font-weight: 700;
+}
+.ring-val small { font-size: var(--fs-xs); font-weight: 600; margin-left: 1px; color: var(--muted); }
+.dash-info { min-width: 0; }
+
+.why-line {
+    margin-bottom: 9px;
+    color: var(--muted);
+    line-height: 1.4;
+}
+.why-lbl { font-weight: 700; color: var(--text); }
+
+/* A4 viewer: custom pinch handled in JS, keep native pan */
+.a4-viewport { touch-action: pan-x pan-y; }
+#a4Stage .a4-paper { will-change: transform; }
+
+/* Respect system "Reduce Motion" */
+@media (prefers-reduced-motion: reduce) {
+    .screen.animate .card, .screen.animate .swipe-card, .screen.animate .kpi-box,
+    .screen.animate .hero-card, .screen.animate .dash-card, .screen.animate .profile-hero,
+    .screen.animate .segmented, .screen.animate .meter > span, .screen.animate .ring-fg {
+        animation: none;
+    }
+    .sheet, .backdrop, .card, .btn, .chip { transition-duration: 0.01ms; }
+}

@@ -169,6 +169,15 @@
             bal_apply_all: 'Применить все',
             bal_transfer: 'Передать',
             bal_empty: 'Перегрузок и свободных потоков нет',
+            bal_closed: 'План закрыт',
+            bal_norm: 'В норме',
+            bal_imbalance: 'Перекос',
+            bal_vac: 'Вакансии',
+            bal_tab_attn: 'Внимание',
+            bal_tab_recs: 'Рекомендации',
+            bal_why: 'Почему:',
+            bal_unassigned_streams: 'Потоки без преподавателя',
+            bal_open_list: 'Открыть список',
             hub_inbox: 'Заявки',
             hub_reports: 'Документы',
             hub_access: 'Доступ',
@@ -351,6 +360,15 @@
             bal_apply_all: 'Бәрін қолдану',
             bal_transfer: 'Аудару',
             bal_empty: 'Артық жүктеме мен бос ағындар жоқ',
+            bal_closed: 'Жоспар жабылды',
+            bal_norm: 'Қалыпты',
+            bal_imbalance: 'Ауытқу',
+            bal_vac: 'Бос орындар',
+            bal_tab_attn: 'Назар',
+            bal_tab_recs: 'Ұсыныстар',
+            bal_why: 'Неге:',
+            bal_unassigned_streams: 'Оқытушысыз ағындар',
+            bal_open_list: 'Тізімді ашу',
             hub_inbox: 'Өтініштер',
             hub_reports: 'Құжаттар',
             hub_access: 'Рұқсат',
@@ -422,6 +440,8 @@
         streamFilter: 'all',
         streamStatus: 'all',
         streamChip: '',
+        balTab: 'recs',
+        a4Zoom: 1,
         teacherFilter: 'all',
         search: '',
         bulkMode: false,
@@ -499,6 +519,12 @@
         renderMain();
         renderTabBar();
         renderBulkBar();
+        // Sticky section headers sit right under the search/filter bar.
+        requestAnimationFrame(() => {
+            const tb = document.getElementById('appTopbar');
+            const h = tb && tb.style.display !== 'none' ? tb.offsetHeight : 0;
+            document.documentElement.style.setProperty('--topbar-h', `${h}px`);
+        });
     }
 
     function getInitials(name) {
@@ -640,6 +666,22 @@
         });
     }
 
+    // Cascade entrance only when the "view" really changes (tab / filter / segment),
+    // never on data refreshes — so assigning a stream does not make the list flicker.
+    let lastViewKey = '';
+    function viewKey() {
+        return [state.authStatus, state.tab, state.hubTab, state.balTab, state.streamStatus,
+            state.streamChip, state.teacherFilter, state.bulkMode ? 'b' : ''].join('|');
+    }
+    function playEntrance(el) {
+        const kids = el.querySelectorAll('.card, .swipe-card, .kpi-box, .hero-card, .dash-card, .profile-hero, .segmented');
+        const n = Math.min(kids.length, 14);
+        for (let i = 0; i < kids.length; i++) kids[i].style.setProperty('--i', Math.min(i, n));
+        el.classList.remove('animate');
+        void el.offsetWidth; // restart CSS animation
+        el.classList.add('animate');
+    }
+
     function renderMain() {
         const scroller = document.getElementById('appScroll');
         const prevScroll = scroller ? scroller.scrollTop : 0;
@@ -653,6 +695,14 @@
         else if (state.tab === 'balance') el.innerHTML = renderBalanceView();
         else el.innerHTML = renderHubView();
         if (scroller && prevScroll > 0) scroller.scrollTop = prevScroll;
+
+        const key = viewKey();
+        if (key !== lastViewKey) {
+            lastViewKey = key;
+            playEntrance(el);
+        } else {
+            el.classList.remove('animate');
+        }
     }
 
     function renderStreamsView() {
@@ -671,11 +721,11 @@
                     <div class="empty-state">${esc(tr('nothing_found'))}</div>`;
         }
 
-        const cards = list.map((s) => {
+        const cardItems = list.map((s) => {
             const sel = state.bulkIds.has(s.id);
             let allocHtml = '';
             if (!s.allocations.length) {
-                allocHtml = `<span class="pill pill-free"><span class="dot dot-err"></span>${esc(tr('unassigned'))} · ${fmt(s.credits)} ${esc(tr('cr'))}</span>`;
+                allocHtml = `<span class="pill pill-free"><span class="dot dot-err"></span>${esc(tr('unassigned'))} · ${fmt(s.credits)} ${esc(tr('cr'))}</span>${canAssign && !state.bulkMode ? `<span class="assign-cta">+ ${esc(tr('assign_1tap'))}</span>` : ''}`;
             } else {
                 const shown = s.allocations.slice(0, 2);
                 const hiddenCnt = s.allocations.length - shown.length;
@@ -691,7 +741,7 @@
                     allocHtml += `<span class="pill pill-free">+${fmt(s.remaining)} ${esc(tr('free_rem'))}</span>`;
                 }
             }
-            return `
+            return { sem: s.semester, html: `
             <article class="card ${canAssign ? 'tap' : ''} ${sel ? 'selected' : ''}" data-action="open-stream" data-id="${s.id}">
                 <div class="stream-row">
                     ${state.bulkMode ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
@@ -714,10 +764,20 @@
                         </div>
                     </div>
                 </div>
-            </article>`;
+            </article>` };
+        });
+
+        // Sticky semester sections keep orientation in a 100+ card list.
+        const semOrder = [...new Set(cardItems.map((c) => c.sem))].sort((a, b) => a - b);
+        const sections = semOrder.map((sem) => {
+            const items = cardItems.filter((c) => c.sem === sem);
+            return `<section class="list-section">
+                <div class="sticky-head"><span>${sem} ${esc(tr('sem'))}</span><span class="num">${items.length}</span></div>
+                ${items.map((c) => c.html).join('')}
+            </section>`;
         }).join('');
 
-        return `<div class="section-bar"><span class="num">${esc(tr('streams_found'))}: ${list.length}</span>${headRight}</div>${cards}`;
+        return `<div class="section-bar"><span class="num">${esc(tr('streams_found'))}: ${list.length}</span>${headRight}</div>${sections}`;
     }
 
     function renderTeachersView() {
@@ -781,17 +841,89 @@
         }).join('');
     }
 
-    function renderBalanceView() {
+    function renderBalanceDashboard() {
+        const staff = state.teachers.filter((t) => !t.is_vacancy);
         const totalCr = state.streams.reduce((a, s) => a + s.credits, 0);
-        const overCnt = state.teachers.filter((t) => !t.is_vacancy && t.status === 'overload').length;
-        const underCnt = state.teachers.filter((t) => !t.is_vacancy && t.status === 'underload').length;
+        const assignedCr = state.streams.reduce(
+            (a, s) => a + s.allocations.reduce((x, al) => x + Number(al.credits || 0), 0), 0);
+        const pct = totalCr ? Math.min(100, Math.round((assignedCr / totalCr) * 100)) : 0;
+        const normCnt = staff.filter((t) => t.status !== 'overload' && t.status !== 'underload').length;
+        const underCnt = staff.filter((t) => t.status === 'underload').length;
+        const overCnt = staff.filter((t) => t.status === 'overload').length;
+        const vacCnt = state.teachers.filter((t) => t.is_vacancy && !t.is_pool).length;
+        const R = 30, C = 2 * Math.PI * R;
+        const ringColor = pct >= 95 ? 'var(--ok)' : (pct >= 70 ? 'var(--warn)' : 'var(--err)');
 
-        const kpi = `
+        return `
+        <div class="dash-card">
+            <div class="dash-ring">
+                <svg width="76" height="76" viewBox="0 0 76 76" aria-hidden="true">
+                    <circle cx="38" cy="38" r="${R}" class="ring-bg"/>
+                    <circle cx="38" cy="38" r="${R}" class="ring-fg" stroke="${ringColor}"
+                        stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct / 100)).toFixed(1)}"
+                        style="--ring-c:${C.toFixed(1)}"/>
+                </svg>
+                <div class="ring-val num">${pct}<small>%</small></div>
+            </div>
+            <div class="dash-info">
+                <div class="t-lg">${esc(tr('bal_closed'))}</div>
+                <div class="t-sm muted num">${fmt(assignedCr)} / ${fmt(totalCr)} ${esc(tr('cr'))}</div>
+            </div>
+        </div>
         <div class="kpi-grid num">
-            <div class="kpi-box"><div class="kpi-val">${fmt(totalCr)}</div><div class="kpi-lbl">${esc(tr('bal_total'))}</div></div>
-            <div class="kpi-box"><div class="kpi-val c-err">${overCnt}</div><div class="kpi-lbl">${esc(tr('bal_over'))}</div></div>
-            <div class="kpi-box"><div class="kpi-val c-warn">${underCnt}</div><div class="kpi-lbl">${esc(tr('bal_under'))}</div></div>
+            <div class="kpi-box"><div class="kpi-val c-ok">${normCnt}</div><div class="kpi-lbl">${esc(tr('bal_norm'))}</div></div>
+            <div class="kpi-box"><div class="kpi-val c-warn">${underCnt + overCnt}</div><div class="kpi-lbl">${esc(tr('bal_imbalance'))}</div></div>
+            <div class="kpi-box"><div class="kpi-val" style="color:var(--purple);">${vacCnt}</div><div class="kpi-lbl">${esc(tr('bal_vac'))}</div></div>
         </div>`;
+    }
+
+    function renderBalanceAttention() {
+        const bad = state.teachers
+            .filter((t) => !t.is_vacancy && (t.status === 'underload' || t.status === 'overload'))
+            .sort((a, b) => Math.abs(b.free) - Math.abs(a.free));
+        const unassigned = state.streams.filter((s) => s.status === 'free').length;
+
+        const unassignedRow = unassigned ? `
+            <div class="card tap row-between" data-action="goto-free-streams">
+                <div>
+                    <div class="t-md">${esc(tr('bal_unassigned_streams'))}</div>
+                    <div class="t-xs muted">${esc(tr('bal_open_list'))}</div>
+                </div>
+                <span class="pill pill-free num">${unassigned}</span>
+            </div>` : '';
+
+        if (!bad.length && !unassigned) {
+            return `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
+        }
+        const rows = bad.map((t) => {
+            const over = t.status === 'overload';
+            const color = over ? 'var(--err)' : 'var(--warn)';
+            return `
+            <div class="card tap" data-action="open-teacher" data-id="${t.id}">
+                <div class="row-between">
+                    <div class="t-md">${esc(t.short_name)}</div>
+                    <span class="t-md fw-7 num" style="color:${color};">${t.free >= 0 ? '+' : ''}${fmt(t.free)} ${esc(tr('cr'))}</span>
+                </div>
+                <div class="meter"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
+                <div class="row-between t-xs muted num">
+                    <span>${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))}</span>
+                    <span style="color:${color};font-weight:600;">${t.percent}% ›</span>
+                </div>
+            </div>`;
+        }).join('');
+        return unassignedRow + rows;
+    }
+
+    function renderBalanceView() {
+        const seg = `
+        <div class="segmented">
+            <button class="${state.balTab === 'attn' ? 'active' : ''}" data-action="bal-tab" data-val="attn">${esc(tr('bal_tab_attn'))}</button>
+            <button class="${state.balTab === 'recs' ? 'active' : ''}" data-action="bal-tab" data-val="recs">
+                ${esc(tr('bal_tab_recs'))}${state.suggestions.length ? ` (${state.suggestions.length})` : ''}
+            </button>
+        </div>`;
+        const kpi = renderBalanceDashboard() + seg;
+        if (state.balTab === 'attn') return kpi + renderBalanceAttention();
 
         if (!state.suggestions.length) {
             return kpi + `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
@@ -822,6 +954,10 @@
                     ${fromHtml}<strong class="c-ok">${esc(c.short_name)}</strong>
                     <span class="muted t-xs num">(+${fmt(c.free)} ${esc(tr('free_rem'))})</span>
                 </div>
+                ${(() => {
+                    const why = (c.reasons || []).map(reasonText).filter(Boolean).join(' · ');
+                    return why ? `<div class="why-line t-xs"><span class="why-lbl">${esc(tr('bal_why'))}</span> ${esc(why)}</div>` : '';
+                })()}
                 <button class="btn btn-primary btn-sm btn-block" data-action="apply-one-sug" data-idx="${idx}">
                     ${esc(tr('bal_transfer'))} ${fmt(sg.credits)} ${esc(tr('cr'))} → ${esc(c.short_name)}
                 </button>
@@ -836,11 +972,11 @@
         const profileHero = renderProfileHero();
         const seg = isAdmin ? `
             <div class="segmented">
-                <button class="${state.hubTab === 'access' ? 'active' : ''}" data-action="hub-tab" data-val="access">${esc(tr('hub_access'))}</button>
-                <button class="${state.hubTab === 'reports' ? 'active' : ''}" data-action="hub-tab" data-val="reports">${esc(tr('hub_reports'))}</button>
                 <button class="${state.hubTab === 'inbox' ? 'active' : ''}" data-action="hub-tab" data-val="inbox">
                     ${esc(tr('hub_inbox'))}${state.inboxPending ? ` (${state.inboxPending})` : ''}
                 </button>
+                <button class="${state.hubTab === 'reports' ? 'active' : ''}" data-action="hub-tab" data-val="reports">${esc(tr('hub_reports'))}</button>
+                <button class="${state.hubTab === 'access' ? 'active' : ''}" data-action="hub-tab" data-val="access">${esc(tr('hub_access'))}</button>
             </div>` : '';
 
         if (!isAdmin || state.hubTab === 'reports') return profileHero + seg + renderReportsPane();
@@ -983,7 +1119,10 @@
 
         return profileHero + `
         <div class="hero-card num">
-            <div class="t-lg">${esc(t.full_name)}</div>
+            <div class="row-between">
+                <div class="t-lg">${esc(t.full_name)}</div>
+                <span class="pill ${h.confirmed_at ? 'pill-ok' : 'pill-vac'}">${esc(h.confirmed_at ? tr('status_approved') : tr('status_pending'))}</span>
+            </div>
             <div class="t-sm muted" style="margin-top:2px;">${esc(t.position)} · ${t.rate} ${esc(tr('rate_short'))}</div>
             <div class="meter" style="margin:11px 0 6px;"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
             <div class="row-between t-sm">
@@ -1257,15 +1396,41 @@
         const paper = stage?.querySelector('.a4-paper');
         if (!vp || !stage || !paper) return;
         const avail = vp.clientWidth - 20;
-        const sc = Math.min(1, avail / state.a4RefWidth);
-        paper.style.transform = sc < 1 ? `scale(${sc})` : '';
-        stage.style.height = sc < 1 ? `${Math.ceil(paper.offsetHeight * sc)}px` : '';
+        const base = Math.min(1, avail / state.a4RefWidth);
+        const sc = base * (state.a4Zoom || 1);
+        paper.style.transformOrigin = 'top left';
+        paper.style.transform = `scale(${sc})`;
+        stage.style.width = `${Math.round(state.a4RefWidth * sc)}px`;
+        stage.style.height = `${Math.ceil(paper.offsetHeight * sc)}px`;
+        stage.style.margin = '0 auto';
     }
     window.addEventListener('resize', fitA4InModal);
+
+    // Pinch-to-zoom for the A4 sheet (passive listeners: native scroll is never blocked).
+    (() => {
+        const vp = document.getElementById('a4Viewport');
+        if (!vp) return;
+        let d0 = 0, z0 = 1, raf = 0;
+        const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+        vp.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 2) { d0 = dist(e.touches); z0 = state.a4Zoom || 1; }
+        }, { passive: true });
+        vp.addEventListener('touchmove', (e) => {
+            if (e.touches.length !== 2 || !d0) return;
+            state.a4Zoom = Math.max(1, Math.min(4, z0 * dist(e.touches) / d0));
+            if (!raf) raf = requestAnimationFrame(() => { raf = 0; fitA4InModal(); });
+        }, { passive: true });
+        vp.addEventListener('touchend', (e) => { if (e.touches.length < 2) d0 = 0; }, { passive: true });
+        vp.addEventListener('dblclick', () => {
+            state.a4Zoom = (state.a4Zoom || 1) > 1.05 ? 1 : 2;
+            fitA4InModal();
+        });
+    })();
 
     async function openA4Preview(sheetApiUrl, pdfUrl, pdfName, titleText) {
         const d = await api(sheetApiUrl);
         state.a4Open = true;
+        state.a4Zoom = 1;
         state.a4PdfUrl = pdfUrl;
         state.a4PdfName = pdfName;
         state.a4RefWidth = d.width || 820;
@@ -2408,6 +2573,18 @@
                 haptic.select();
                 state.hubTab = actEl.dataset.val;
                 renderMain();
+            } else if (act === 'bal-tab') {
+                haptic.select();
+                state.balTab = actEl.dataset.val;
+                renderMain();
+            } else if (act === 'goto-free-streams') {
+                haptic.select();
+                state.tab = 'streams';
+                state.streamStatus = 'free';
+                state.streamChip = '';
+                state.search = '';
+                renderAll();
+                document.getElementById('appScroll')?.scrollTo({ top: 0 });
             } else if (act === 'resolve-req') {
                 haptic.tap('medium');
                 const d = await api(`/api/tma/inbox/${actEl.dataset.id}`, {
