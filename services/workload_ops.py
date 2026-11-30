@@ -773,11 +773,13 @@ def _unique_code(conn, raw_code, full_name, is_vacancy, exclude_id=None):
         candidate = f"{base}{n}"
 
 
-def save_teacher(data, actor, teacher_id=None):
-    """Creates or updates a teacher or open vacancy slot; syncs user account & invite code."""
+def save_teacher(data, actor, teacher_id=None, is_self=False):
+    """Creates or updates a teacher or open vacancy slot; syncs user account & invite code.
+    Returns (tid, diffs_dict, is_new_bool).
+    """
     from services.tma_auth import new_invite_code
 
-    is_vacancy = 1 if data.get('is_vacancy') else 0
+    is_vacancy = 0 if is_self else (1 if data.get('is_vacancy') else 0)
     full_name = (data.get('full_name') or '').strip()
     conn = get_db()
     try:
@@ -805,17 +807,47 @@ def save_teacher(data, actor, teacher_id=None):
         deg_in = (data.get('degree') or 'Магистр').strip()
         deg_ru, deg_kk = DEGREES_BI.get(deg_in, (deg_in, data.get('degree_kk') or deg_in))
 
-        rate = max(0.1, min(2.0, float(data.get('rate') or 1.0)))
-        target_year = float(data.get('target') or round(rate * base_norm, 1))
-        target_sem1 = round(target_year / 2.0, 1)
-        target_sem2 = round(target_year - target_sem1, 1)
         competencies = (data.get('competencies') or '').strip()
         role = data.get('role') if data.get('role') in ('admin', 'teacher', 'viewer') else 'teacher'
 
+        diffs = {}
         if teacher_id:
-            existing = conn.execute("SELECT id, code FROM teachers WHERE id = ?", (teacher_id,)).fetchone()
+            existing = conn.execute("SELECT * FROM teachers WHERE id = ?", (teacher_id,)).fetchone()
             if not existing:
                 raise OpError('not_found')
+
+            if is_self:
+                rate = float(existing['rate'] or 1.0)
+                target_year = float(existing['target_credits_year'] or round(rate * base_norm, 1))
+                target_sem1 = float(existing['target_credits_sem1'] or round(target_year / 2.0, 1))
+                target_sem2 = float(existing['target_credits_sem2'] or round(target_year - target_sem1, 1))
+            else:
+                rate = max(0.1, min(2.0, float(data.get('rate') or 1.0)))
+                target_year = float(data.get('target') or round(rate * base_norm, 1))
+                target_sem1 = round(target_year / 2.0, 1)
+                target_sem2 = round(target_year - target_sem1, 1)
+
+            if (existing['full_name'] or '').strip() != full_name:
+                diffs['full_name'] = (existing['full_name'] or '', full_name)
+            old_pos = (existing['position_ru'] or existing['position'] or '').strip()
+            if old_pos != pos_ru:
+                diffs['position'] = (old_pos, pos_ru)
+            old_deg = (existing['degree_ru'] or existing['degree'] or '').strip()
+            if old_deg != deg_ru:
+                diffs['degree'] = (old_deg, deg_ru)
+            old_rate = round(float(existing['rate'] or 1.0), 2)
+            new_rate = round(float(rate), 2)
+            if abs(old_rate - new_rate) > 0.001:
+                diffs['rate'] = (old_rate, new_rate)
+            old_tgt = round(float(existing['target_credits_year'] or 0.0), 1)
+            new_tgt = round(float(target_year), 1)
+            if abs(old_tgt - new_tgt) > 0.05:
+                diffs['target'] = (old_tgt, new_tgt)
+            old_comp = (existing['competencies'] or '').strip()
+            new_comp = competencies.strip()
+            if old_comp != new_comp:
+                diffs['competencies'] = (old_comp, new_comp)
+
             conn.execute("""
                 UPDATE teachers
                 SET full_name = ?, short_name = ?, code = ?, position = ?, position_ru = ?, position_kk = ?,
@@ -826,7 +858,13 @@ def save_teacher(data, actor, teacher_id=None):
             """, (full_name, short_name, code, pos_ru, pos_ru, pos_kk, deg_ru, deg_ru, deg_kk,
                   rate, target_sem1, target_sem2, target_year, competencies, is_vacancy, teacher_id))
             tid = teacher_id
+            is_new = False
         else:
+            rate = max(0.1, min(2.0, float(data.get('rate') or 1.0)))
+            target_year = float(data.get('target') or round(rate * base_norm, 1))
+            target_sem1 = round(target_year / 2.0, 1)
+            target_sem2 = round(target_year - target_sem1, 1)
+
             cur = conn.execute("""
                 INSERT INTO teachers (
                     full_name, short_name, code, position, position_ru, position_kk,
@@ -837,12 +875,13 @@ def save_teacher(data, actor, teacher_id=None):
             """, (full_name, short_name, code, pos_ru, pos_ru, pos_kk, deg_ru, deg_ru, deg_kk,
                   rate, target_sem1, target_sem2, target_year, competencies, is_vacancy))
             tid = cur.lastrowid
+            is_new = True
 
         # Keep user accounts synced for real people; remove unlinked login if turned into vacancy
         u_row = conn.execute("SELECT id, role FROM users WHERE teacher_id = ?", (tid,)).fetchone()
         if not is_vacancy:
             if u_row:
-                new_role = data.get('role') if data.get('role') in ('admin', 'teacher', 'viewer') else u_row['role']
+                new_role = u_row['role'] if is_self else (data.get('role') if data.get('role') in ('admin', 'teacher', 'viewer') else u_row['role'])
                 conn.execute("UPDATE users SET full_name = ?, role = ? WHERE id = ?", (short_name, new_role, u_row['id']))
             else:
                 conn.execute(
@@ -855,7 +894,7 @@ def save_teacher(data, actor, teacher_id=None):
         conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TEACHER_SAVE', ?)",
                      (f"{actor}: {short_name} ({code})",))
         conn.commit()
-        return tid
+        return tid, diffs, is_new
     except Exception:
         conn.rollback()
         raise

@@ -227,6 +227,14 @@
             my_send: 'Отправить',
             my_courses: 'Потоки',
             my_requests: 'Обращения',
+            my_profile_title: 'Мой профиль (Карточка ППС)',
+            my_profile_btn: 'Профиль',
+            edit_my_profile_btn: 'Редактировать профиль',
+            my_profile_edit_title: 'Редактирование профиля',
+            my_profile_hint: 'Заведующий кафедрой получит уведомление об изменениях',
+            comp_empty_hint: 'Компетенции не указаны. Нажмите «Редактировать», чтобы добавить дисциплины и навыки.',
+            rate_fixed_hint: 'Ставка и норма нагрузки устанавливаются кафедрой',
+            profile_saved: 'Профиль сохранён',
             unlinked_title: 'Вход по приглашению',
             unlinked_desc: 'Вставьте персональную ссылку или код от заведующего кафедрой:',
             invite_ph: 'inv_…',
@@ -435,6 +443,14 @@
             my_send: 'Жіберу',
             my_courses: 'Ағындар',
             my_requests: 'Өтініштер',
+            my_profile_title: 'Менің профилім',
+            my_profile_btn: 'Профиль',
+            edit_my_profile_btn: 'Профильді өңдеу',
+            my_profile_edit_title: 'Профильді өңдеу',
+            my_profile_hint: 'Кафедра меңгерушісі өзгерістер туралы хабарлама алады',
+            comp_empty_hint: 'Құзыреттер көрсетілмеген. Пәндерді қосу үшін «Өңдеу» батырмасын басыңыз.',
+            rate_fixed_hint: 'Мөлшерлеме мен жүктеме нормасын кафедра белгілейді',
+            profile_saved: 'Профиль сақталды',
             unlinked_title: 'Шақыру бойынша кіру',
             unlinked_desc: 'Кафедра меңгерушісі берген сілтемені немесе кодты енгізіңіз:',
             invite_ph: 'inv_…',
@@ -1169,7 +1185,7 @@
                 <div class="t-lg">${esc(t.full_name)}</div>
                 <span class="pill ${h.confirmed_at ? 'pill-ok' : 'pill-vac'}">${esc(h.confirmed_at ? tr('status_approved') : tr('status_pending'))}</span>
             </div>
-            <div class="t-sm muted" style="margin-top:2px;">${esc(t.position)} · ${t.rate} ${esc(tr('rate_short'))}</div>
+            <div class="t-sm muted" style="margin-top:2px;">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
             <div class="meter" style="margin:11px 0 6px;"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
             <div class="row-between t-sm">
                 <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
@@ -1179,8 +1195,26 @@
                 ${esc(h.confirmed_at ? tr('my_confirmed') : tr('my_confirm_btn'))}
             </button>
         </div>
+        <div class="card" style="margin-bottom:12px;">
+            <div class="row-between" style="margin-bottom:6px;">
+                <span class="t-xs fw-7 muted" style="text-transform:uppercase;">${esc(tr('my_profile_title'))}</span>
+                <button type="button" class="link-btn" data-action="open-my-profile-edit">${esc(tr('edit_btn'))}</button>
+            </div>
+            <div class="t-md fw-6" style="margin-bottom:2px;">${esc(t.full_name)}</div>
+            <div class="t-sm muted" style="margin-bottom:6px;">
+                ${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))} (${fmt(t.target)} ${esc(tr('cr'))})
+            </div>
+            ${t.competencies ? `
+                <div class="t-xs muted" style="margin-top:4px;">
+                    <span class="fw-6">${esc(tr('lbl_comp'))}:</span> ${esc(t.competencies)}
+                </div>` : `
+                <div class="t-xs muted" style="margin-top:4px;font-style:italic;">
+                    ${esc(tr('comp_empty_hint'))}
+                </div>`}
+        </div>
         <div style="display:flex;gap:8px;margin-bottom:14px;">
-            <button class="btn btn-primary" style="flex:1;" data-action="open-note-sheet">${esc(tr('my_note_btn'))}</button>
+            <button class="btn btn-soft" style="flex:1;" data-action="open-my-profile-edit">${esc(tr('edit_my_profile_btn'))}</button>
+            <button class="btn btn-ghost" style="flex:1;" data-action="open-note-sheet">${esc(tr('my_note_btn'))}</button>
             <button class="btn btn-ghost" data-action="preview-form2" data-id="${t.id}">${esc(tr('open_f2_a4'))}</button>
         </div>
         <div class="section-bar"><span>${esc(tr('my_courses'))}: ${h.streams.length}</span></div>
@@ -1725,16 +1759,21 @@
 
         if (ctx.type === 'teacher-form') {
             const f = ctx.form;
+            const isSelf = Boolean(ctx.isSelf || (state.user?.role === 'teacher' && state.user?.teacher_id === f.id));
             const norm = state.department.norm_credits || 65;
             const positions = ['Профессор', 'Доцент', 'Старший преподаватель', 'Преподаватель', 'Ассистент', 'Заведующий кафедрой'];
             const degrees = ['Магистр', 'PhD', 'к.т.н.', 'д.т.н.', 'Без степени'];
             const activePos = positions.find((p) => (f.position_ru || '').includes(p)) || positions[3];
             const activeDeg = degrees.find((d) => (f.degree_ru || '').includes(d)) || degrees[0];
+            const title = isSelf ? tr('my_profile_edit_title') : (ctx.hire ? tr('t_form_hire') : (f.id ? tr('t_form_edit') : tr('t_form_new')));
+            const headerHint = isSelf ? `<div class="t-xs muted" style="margin-bottom:12px;">${esc(tr('my_profile_hint'))}</div>` : '';
+
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:10px;">
-                    ${esc(ctx.hire ? tr('t_form_hire') : (f.id ? tr('t_form_edit') : tr('t_form_new')))}
+                <div class="t-lg" style="margin-bottom:${isSelf ? '4px' : '10px'};">
+                    ${esc(title)}
                 </div>
-                ${!ctx.hire ? `
+                ${headerHint}
+                ${!ctx.hire && !isSelf ? `
                 <div class="segmented">
                     <button type="button" class="${!f.is_vacancy ? 'active' : ''}" data-action="tf-vac-toggle" data-vac="0">${esc(tr('t_type_staff'))}</button>
                     <button type="button" class="${f.is_vacancy ? 'active' : ''}" data-action="tf-vac-toggle" data-vac="1">${esc(tr('t_type_vac'))}</button>
@@ -1757,6 +1796,19 @@
                             <button type="button" class="choice-pill ${activeDeg === d ? 'active' : ''}" data-action="tf-pick" data-field="degree_ru" data-val="${esc(d)}">${esc(d)}</button>`).join('')}
                     </div>
                 </div>
+                ${isSelf ? `
+                <div class="card" style="background:var(--bg);margin-bottom:12px;padding:10px 12px;">
+                    <div class="row-between t-sm">
+                        <span class="muted">${esc(tr('lbl_rate'))} / ${esc(tr('my_norm'))}</span>
+                        <strong class="num">${f.rate} ${esc(tr('rate_short'))} · ${f.target} ${esc(tr('cr'))}</strong>
+                    </div>
+                    <div class="t-xs muted" style="margin-top:3px;">${esc(tr('rate_fixed_hint'))}</div>
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_comp'))}</label>
+                    <textarea id="tfComp" class="field-input" rows="3" placeholder="${esc(tr('ph_comp'))}" style="resize:vertical;">${esc(f.competencies || '')}</textarea>
+                </div>
+                ` : `
                 <div class="form-group">
                     <label class="form-lbl">${esc(tr('lbl_rate'))}</label>
                     <div class="choice-pills num">
@@ -1782,8 +1834,9 @@
                             <button type="button" class="${(f.role || 'teacher') === r ? 'active' : ''}" data-action="tf-pick" data-field="role" data-val="${r}">${esc(roleName(r))}</button>`).join('')}
                     </div>
                 </div>` : ''}
+                `}
                 <button class="btn btn-primary btn-block" data-action="save-teacher-form">${esc(tr('save_btn'))}</button>
-                ${f.id && !ctx.hire ? `
+                ${f.id && !ctx.hire && !isSelf ? `
                     <button class="btn btn-danger btn-block" style="margin-top:8px;" data-action="del-teacher" data-id="${f.id}" data-armed="${ctx.confirmDel ? '1' : '0'}">
                         ${esc(ctx.confirmDel ? tr('confirm_del_btn') : tr('delete_btn'))}
                     </button>` : ''}`;
@@ -2249,6 +2302,27 @@
                         role: 'teacher',
                     },
                 });
+            } else if (act === 'open-my-profile-edit') {
+                haptic.tap();
+                const t = state.home?.teacher;
+                if (!t) return;
+                openSheet({
+                    type: 'teacher-form',
+                    hire: false,
+                    isSelf: true,
+                    confirmDel: false,
+                    form: {
+                        id: t.id,
+                        full_name: t.full_name,
+                        position_ru: t.position_ru || t.position,
+                        degree_ru: t.degree_ru || t.degree,
+                        rate: t.rate,
+                        target: t.target,
+                        competencies: t.competencies || '',
+                        is_vacancy: false,
+                        role: 'teacher',
+                    },
+                });
             } else if (act === 'tf-vac-toggle') {
                 haptic.select();
                 const f = state.sheetCtx.form;
@@ -2275,23 +2349,28 @@
                 renderSheet();
             } else if (act === 'save-teacher-form') {
                 haptic.tap('medium');
-                const f = state.sheetCtx.form;
+                const ctx = state.sheetCtx;
+                const f = ctx.form;
+                const fnVal = document.getElementById('tfFullName')?.value ?? f.full_name;
+                const targetVal = document.getElementById('tfTarget')?.value;
+                const compVal = document.getElementById('tfComp')?.value ?? f.competencies;
                 const payload = {
-                    full_name: document.getElementById('tfFullName').value,
+                    full_name: fnVal ? fnVal.trim() : f.full_name,
                     position: f.position_ru || 'Преподаватель',
                     degree: f.degree_ru || 'Магистр',
                     rate: Number(f.rate) || 1.0,
-                    target: Number(document.getElementById('tfTarget').value) || 65,
-                    competencies: document.getElementById('tfComp').value,
+                    target: targetVal !== undefined && targetVal !== '' ? (Number(targetVal) || 65) : (Number(f.target) || 65),
+                    competencies: compVal ? compVal.trim() : (f.competencies || ''),
                     is_vacancy: f.is_vacancy,
                     role: f.role || 'teacher',
                 };
                 const url = f.id ? `/api/tma/teachers/${f.id}` : '/api/tma/teachers';
                 const d = await api(url, { method: 'POST', body: payload });
                 haptic.ok();
+                const wasSelf = ctx.isSelf;
                 closeSheet();
                 applyBootstrap(d);
-                showToast(tr('saved'));
+                showToast(tr(wasSelf ? 'profile_saved' : 'saved'));
             } else if (act === 'del-teacher') {
                 if (actEl.dataset.armed !== '1') {
                     haptic.select();

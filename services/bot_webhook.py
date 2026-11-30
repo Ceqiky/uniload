@@ -105,9 +105,13 @@ def _teacher_load_text(teacher_id):
     confirmed = home.get('confirmed_at')
     status_line = '✅ Нагрузка согласована' if confirmed else '⏳ Ожидает подтверждения'
 
+    deg_str = f" · Степень: <b>{bot_notify._esc(t.get('degree') or '—')}</b>" if t.get('degree') else ""
+    comp_str = f"Компетенции: <b>{bot_notify._esc(t.get('competencies') or 'не указаны')}</b>\n"
     lines = [
         f"📊 <b>{bot_notify._esc(t['full_name'])}</b>",
-        f"Ставка: <b>{t['rate']}</b> · Норма: <b>{_fmt_num(t['target'])} кред</b>",
+        f"Должность: <b>{bot_notify._esc(t.get('position') or 'Преподаватель')}</b>{deg_str}",
+        f"Ставка: <b>{t['rate']} ст.</b> · Норма: <b>{_fmt_num(t['target'])} кред</b>",
+        comp_str,
         f"Нагрузка: <b>{_fmt_num(t['year'])} / {_fmt_num(t['target'])} кред ({t['percent']}%)</b>",
         f"I сем: <b>{_fmt_num(t['sem1'])}</b> · II сем: <b>{_fmt_num(t['sem2'])} кред</b>",
         f"Статус: <b>{status_line}</b>\n",

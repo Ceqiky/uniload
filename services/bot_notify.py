@@ -118,6 +118,32 @@ def describe_teacher_load(teacher_id):
     return f'{cur_s} / {tgt_s} кред'
 
 
+def format_teacher_diff_lines(diffs):
+    """Formats a dict of {field: (old, new)} into human-readable Telegram HTML bullet points."""
+    lines = []
+    field_labels = {
+        'full_name': 'ФИО',
+        'position': 'Должность',
+        'degree': 'Учёная степень',
+        'rate': 'Ставка',
+        'target': 'План',
+        'competencies': 'Компетенции',
+    }
+    for field, (old_val, new_val) in (diffs or {}).items():
+        lbl = field_labels.get(field, field)
+        if field == 'rate':
+            o_str = f"{old_val} ст."
+            n_str = f"{new_val} ст."
+        elif field == 'target':
+            o_str = f"{old_val} кред"
+            n_str = f"{new_val} кред"
+        else:
+            o_str = _esc(old_val) if old_val else '—'
+            n_str = _esc(new_val) if new_val else '—'
+        lines.append(f"• {lbl}: <b>{o_str}</b> → <b>{n_str}</b>")
+    return lines
+
+
 def notify_action(actor_user, text, target_teacher_ids=None, include_admins=True):
     """Send an action log message to the actor, admins, and affected teachers in Telegram bot chat."""
     if not config.BOT_TOKEN or os.getenv('UNILOAD_DISABLE_BOT_NOTIFY') == '1':

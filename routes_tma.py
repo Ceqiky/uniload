@@ -7,7 +7,14 @@ from database import migrate
 from i18n import get_current_lang
 from services.gsheets_service import export_google_sheets_csv
 from services.load_service import get_teacher_profile
-from services.bot_notify import _esc, describe_stream, describe_teacher, describe_teacher_load, notify_action
+from services.bot_notify import (
+    _esc,
+    describe_stream,
+    describe_teacher,
+    describe_teacher_load,
+    format_teacher_diff_lines,
+    notify_action,
+)
 from services.pdf_service import build_form2_pdf, build_form3_pdf
 from services.report_service import generate_form3_csv, get_form_3_data
 from services.tma_auth import (
@@ -410,16 +417,70 @@ def api_user_delete(uid):
 
 @tma_bp.route('/teachers', methods=['POST'])
 @tma_bp.route('/teachers/<int:tid>', methods=['POST'])
-@require_perm('assign')
+@require_perm()
 def api_teacher_save(tid=None):
+    user = g.auth_payload
+    actor_name = _actor(user)
+    perms = permissions_for(user.get('role'))
+    is_admin = 'assign' in perms
+    is_self = bool(tid and user.get('role') == 'teacher' and user.get('teacher_id') == tid)
+
+    if not (is_admin or is_self):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+
     data = request.get_json(silent=True) or {}
-    saved_id = save_teacher(data, _actor(g.auth_payload), teacher_id=tid)
-    action_lbl = 'Обновлена карточка ППС' if tid else 'Добавлен преподаватель/вакансия'
-    notify_action(
-        g.auth_payload,
-        f"👥 <b>{action_lbl}</b>: {describe_teacher(saved_id)}\n👤 {_esc(_actor(g.auth_payload))}",
-        target_teacher_ids=[saved_id],
+    saved_id, diffs, is_new = save_teacher(
+        data,
+        actor_name,
+        teacher_id=tid,
+        is_self=is_self,
     )
+    t_name = describe_teacher(saved_id)
+
+    if is_self:
+        lines = [
+            f"👤 <b>Преподаватель обновил свой профиль</b>: {t_name}",
+            f"👤 Изменил(а): <b>{_esc(actor_name)}</b> (самостоятельно)",
+        ]
+        if diffs:
+            lines.append("📋 <b>Что изменилось:</b>")
+            lines.extend(format_teacher_diff_lines(diffs))
+        else:
+            lines.append("📋 <i>Параметры сохранены без изменений</i>")
+        msg = "\n".join(lines)
+        notify_action(user, msg, target_teacher_ids=[saved_id], include_admins=True)
+    elif is_new:
+        lines = [
+            f"👥 <b>Добавлен преподаватель/вакансия</b>: {t_name}",
+            f"👤 Добавил(а): <b>{_esc(actor_name)}</b>",
+        ]
+        params = []
+        if data.get('position'):
+            params.append(f"• Должность: <b>{_esc(data['position'])}</b>")
+        if data.get('degree'):
+            params.append(f"• Степень: <b>{_esc(data['degree'])}</b>")
+        if data.get('rate'):
+            params.append(f"• Ставка: <b>{data['rate']} ст.</b>")
+        if data.get('competencies'):
+            params.append(f"• Компетенции: <b>{_esc(data['competencies'])}</b>")
+        if params:
+            lines.append("📋 <b>Параметры:</b>")
+            lines.extend(params)
+        msg = "\n".join(lines)
+        notify_action(user, msg, target_teacher_ids=[saved_id], include_admins=True)
+    else:
+        lines = [
+            f"👥 <b>Обновлена карточка ППС</b>: {t_name}",
+            f"👤 Изменил(а): <b>{_esc(actor_name)}</b>",
+        ]
+        if diffs:
+            lines.append("📋 <b>Что изменилось:</b>")
+            lines.extend(format_teacher_diff_lines(diffs))
+        else:
+            lines.append("📋 <i>Параметры сохранены без изменений</i>")
+        msg = "\n".join(lines)
+        notify_action(user, msg, target_teacher_ids=[saved_id], include_admins=True)
+
     return jsonify({'ok': True, 'teacher_id': saved_id, **_build_bootstrap(get_current_lang())})
 
 

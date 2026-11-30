@@ -428,6 +428,89 @@ class TestTMAAndRBAC(unittest.TestCase):
             now_linked = next(u for u in users_after if u['id'] == unlinked['id'])
             self.assertTrue(now_linked['linked'])
 
+    def test_11_teacher_card_detailed_notifications_and_self_profile_edit(self):
+        from unittest.mock import patch
+        admin_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700001, 'first_name': 'Head'})}
+        self.client.post('/api/tma/claim-admin', headers=admin_hdr)
+
+        # 1. Admin edits teacher card -> detailed Telegram notification with diffs
+        sent = []
+
+        def fake_send(chat_id, text):
+            sent.append((chat_id, text))
+
+        with patch('services.bot_notify.send_telegram_message', side_effect=fake_send):
+            r = self.client.post('/api/tma/teachers/2', headers=admin_hdr, json={
+                'full_name': 'Бояров Артем Владимирович',
+                'position': 'Доцент',
+                'degree': 'к.т.н.',
+                'rate': 0.75,
+                'target': 48.8,
+                'competencies': 'Алгоритмы, C++',
+            }).get_json()
+            self.assertTrue(r['ok'])
+
+        # Verify detailed diff notification was dispatched
+        self.assertTrue(len(sent) > 0)
+        notify_text = sent[0][1]
+        self.assertIn('Обновлена карточка ППС', notify_text)
+        self.assertIn('Что изменилось', notify_text)
+        self.assertIn('Должность:', notify_text)
+        self.assertIn('Доцент', notify_text)
+        self.assertIn('Ставка:', notify_text)
+        self.assertIn('0.75 ст.', notify_text)
+        self.assertIn('Компетенции:', notify_text)
+        self.assertIn('Алгоритмы, C++', notify_text)
+
+        # 2. Link a Telegram user to teacher #2 so they act as that teacher
+        conn = get_db()
+        u2 = conn.execute("SELECT id FROM users WHERE teacher_id = 2").fetchone()
+        if not u2:
+            cur = conn.execute("INSERT INTO users (full_name, role, teacher_id) VALUES ('Бояров А.В.', 'teacher', 2)")
+            uid2 = cur.lastrowid
+        else:
+            uid2 = u2['id']
+        conn.execute("UPDATE users SET telegram_id = 700002, role = 'teacher' WHERE id = ?", (uid2,))
+        conn.commit()
+        conn.close()
+
+        teacher_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700002, 'first_name': 'Artem'})}
+
+        # Teacher views their profile via bootstrap
+        boot = self.client.get('/api/tma/bootstrap', headers=teacher_hdr).get_json()
+        self.assertEqual(boot['auth_status'], 'ok')
+        self.assertIsNotNone(boot['home'])
+        self.assertEqual(boot['home']['teacher']['position_ru'], 'Доцент')
+
+        # Teacher self-edits their profile (degree & competencies)
+        sent.clear()
+        with patch('services.bot_notify.send_telegram_message', side_effect=fake_send):
+            self_res = self.client.post('/api/tma/teachers/2', headers=teacher_hdr, json={
+                'full_name': 'Бояров Артем Владимирович',
+                'position': 'Доцент',
+                'degree': 'PhD',
+                'rate': 1.5,  # Attempting to change rate should be ignored in is_self mode
+                'competencies': 'Python, Машинное обучение, C++',
+            }).get_json()
+            self.assertTrue(self_res['ok'])
+            self.assertEqual(self_res['home']['teacher']['degree_ru'], 'PhD')
+            self.assertEqual(self_res['home']['teacher']['rate'], 0.75)  # rate was preserved!
+
+        # Verify admin received notification of teacher self-edit
+        admin_notified = any(cid == 700001 and 'Преподаватель обновил свой профиль' in txt for cid, txt in sent)
+        self.assertTrue(admin_notified)
+        self_notify = next(txt for cid, txt in sent if 'Преподаватель обновил свой профиль' in txt)
+        self.assertIn('Учёная степень:', self_notify)
+        self.assertIn('PhD', self_notify)
+        self.assertIn('Компетенции:', self_notify)
+        self.assertIn('Машинное обучение', self_notify)
+
+        # 3. Teacher attempts to edit ANOTHER teacher's profile -> 403 Forbidden
+        forbidden_res = self.client.post('/api/tma/teachers/3', headers=teacher_hdr, json={
+            'full_name': 'Каменский Г.А.',
+        })
+        self.assertEqual(forbidden_res.status_code, 403)
+
 
 if __name__ == '__main__':
     unittest.main()
