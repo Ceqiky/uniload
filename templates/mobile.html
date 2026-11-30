@@ -12,12 +12,20 @@
     <div class="app-scroll" id="appScroll">
         <header class="topbar" id="appTopbar" style="display:none;">
             <div class="toolbar" id="topToolbar">
-                <div class="search-wrap">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                        <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
-                    </svg>
-                    <input type="search" id="searchInput" class="search-field" enterkeyhint="search" autocomplete="off">
-                    <button type="button" id="searchClear" class="search-clear" aria-label="Clear">✕</button>
+                <div class="search-row">
+                    <div class="search-wrap">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+                        </svg>
+                        <input type="search" id="searchInput" class="search-field" enterkeyhint="search" autocomplete="off">
+                        <button type="button" id="searchClear" class="search-clear" aria-label="Clear">✕</button>
+                    </div>
+                    <button type="button" class="icon-btn" id="filterBtn" data-action="open-filter-sheet" aria-label="Фильтры" style="display:none;">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                            <path d="M4 7h16M7 12h10M10 17h4"/>
+                        </svg>
+                        <span class="icon-dot" id="filterDot"></span>
+                    </button>
                 </div>
                 <div class="chips" id="filterChips"></div>
             </div>

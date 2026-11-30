@@ -1159,7 +1159,7 @@ html.kb-open .app-scroll {
 .segmented button { min-height: 40px; }
 .chip { min-height: 36px; position: relative; }
 .chip::after { content: ''; position: absolute; inset: -4px -2px; } /* hit area → 44px */
-.link-btn { min-height: 44px; padding: 0 4px; display: inline-flex; align-items: center; }
+.link-btn { min-height: 36px; padding: 0 6px; display: inline-flex; align-items: center; }
 .tab-btn { min-height: 49px; }
 
 /* Sheet & backdrop use the softer spring */
@@ -1201,38 +1201,165 @@ html.kb-open .app-scroll {
     font-weight: 700;
 }
 
-/* Balance dashboard */
+/* Balance dashboard & iOS inset grouped lists & compact topbar */
 .dash-card {
     display: flex;
-    align-items: center;
-    gap: 16px;
+    flex-direction: column;
     background: var(--surface);
     border: 0.5px solid var(--sep);
     border-radius: var(--radius-lg);
-    padding: 14px 16px;
+    padding: 14px 16px 12px;
     margin-bottom: 10px;
 }
-.dash-ring { position: relative; width: 76px; height: 76px; flex-shrink: 0; }
-.dash-ring svg { transform: rotate(-90deg); }
-.ring-bg { fill: none; stroke: var(--surface-2); stroke-width: 8; }
-.ring-fg { fill: none; stroke-width: 8; stroke-linecap: round; }
+.dash-top { display: flex; align-items: center; gap: 14px; }
+.dash-ring { position: relative; width: 68px; height: 68px; flex-shrink: 0; }
+.dash-ring svg { transform: rotate(-90deg); display: block; }
+.ring-bg { fill: none; stroke: var(--surface-2); stroke-width: 7; }
+.ring-fg { fill: none; stroke-width: 7; stroke-linecap: round; }
 .ring-val {
     position: absolute;
     inset: 0;
-    display: grid;
-    place-items: center;
-    font-size: var(--fs-lg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
     font-weight: 700;
+    line-height: 1;
 }
-.ring-val small { font-size: var(--fs-xs); font-weight: 600; margin-left: 1px; color: var(--muted); }
-.dash-info { min-width: 0; }
+.dash-info { min-width: 0; flex: 1; }
+.dash-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 0.5px solid var(--sep);
+}
+.dash-stat {
+    border: none;
+    background: transparent;
+    padding: 4px 2px;
+    text-align: center;
+    cursor: pointer;
+    border-radius: 8px;
+}
+.dash-stat:active { background: var(--surface-2); }
+.dash-stat-val { font-size: var(--fs-lg); font-weight: 700; line-height: 1.2; }
+.dash-stat-lbl { font-size: var(--fs-xs); color: var(--muted); margin-top: 2px; }
+
+.btn-soft {
+    background: var(--pill-lec-bg);
+    color: var(--accent);
+    min-height: 40px;
+    border-radius: 10px;
+}
 
 .why-line {
     margin-bottom: 9px;
     color: var(--muted);
-    line-height: 1.4;
+    line-height: 1.35;
 }
-.why-lbl { font-weight: 700; color: var(--text); }
+
+/* Search row + Filter icon button */
+.search-row { display: flex; align-items: center; gap: 8px; }
+.search-row .search-wrap { flex: 1; min-width: 0; }
+.icon-btn {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.icon-btn:active { transform: scale(0.95); }
+.icon-dot {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: none;
+}
+
+.filter-row { margin-top: 7px; }
+.filter-seg { margin-bottom: 0; }
+.filter-seg button { min-height: 32px; padding: 5px 4px; font-size: var(--fs-xs); }
+.seg-count { opacity: 0.6; font-weight: 500; margin-left: 2px; }
+
+.topbar { padding: calc(6px + var(--safe-top)) 14px 8px; }
+.section-bar { margin-bottom: 6px; min-height: 30px; }
+.section-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.filter-pill {
+    border: none;
+    background: var(--pill-lec-bg);
+    color: var(--accent);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* Apple iOS Inset Grouped Lists (Documents) */
+.ios-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px;
+    margin: 12px 0 6px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    color: var(--muted);
+}
+.ios-group {
+    background: var(--surface);
+    border: 0.5px solid var(--sep);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    margin-bottom: 10px;
+}
+.ios-row {
+    width: 100%;
+    border: none;
+    background: transparent;
+    min-height: 52px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    cursor: pointer;
+    position: relative;
+}
+.ios-row:active { background: var(--surface-2); }
+.ios-row + .ios-row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 0;
+    height: 0.5px;
+    background: var(--sep);
+}
+.ios-row-icon { color: var(--muted); flex-shrink: 0; }
+.ios-row-body { flex: 1; min-width: 0; }
+.ios-row-title { font-size: var(--fs-md); font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ios-row-sub { font-size: var(--fs-sm); color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ios-chev { font-size: 18px; color: var(--muted); opacity: 0.45; line-height: 1; flex-shrink: 0; }
+
+.screen.animate .ios-group {
+    animation: rise-in 0.42s var(--spring-out) both;
+    animation-delay: calc(var(--i, 0) * 25ms);
+}
 
 /* A4 viewer: custom pinch handled in JS, keep native pan */
 .a4-viewport { touch-action: pan-x pan-y; }
@@ -1242,7 +1369,7 @@ html.kb-open .app-scroll {
 @media (prefers-reduced-motion: reduce) {
     .screen.animate .card, .screen.animate .swipe-card, .screen.animate .kpi-box,
     .screen.animate .hero-card, .screen.animate .dash-card, .screen.animate .profile-hero,
-    .screen.animate .segmented, .screen.animate .meter > span, .screen.animate .ring-fg {
+    .screen.animate .segmented, .screen.animate .ios-group, .screen.animate .meter > span, .screen.animate .ring-fg {
         animation: none;
     }
     .sheet, .backdrop, .card, .btn, .chip { transition-duration: 0.01ms; }

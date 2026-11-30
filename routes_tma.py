@@ -7,7 +7,7 @@ from database import migrate
 from i18n import get_current_lang
 from services.gsheets_service import export_google_sheets_csv
 from services.load_service import get_teacher_profile
-from services.bot_notify import _esc, describe_stream, describe_teacher, notify_action
+from services.bot_notify import _esc, describe_stream, describe_teacher, describe_teacher_load, notify_action
 from services.pdf_service import build_form2_pdf, build_form3_pdf
 from services.report_service import generate_form3_csv, get_form_3_data
 from services.tma_auth import (
@@ -157,6 +157,11 @@ def api_claim_admin():
     if not user:
         return jsonify({'ok': False, 'error': 'admin_already_linked'}), 403
     g.auth_status, g.auth_payload = 'ok', user
+    notify_action(
+        user,
+        f"👑 <b>Аккаунт подключён к UniLoad</b>\nВы вошли как заведующий кафедрой: <b>{_esc(user.get('full_name'))}</b>.\nДоступны /app, /status, /myload.",
+        include_admins=False,
+    )
     return jsonify(_build_bootstrap(get_current_lang()))
 
 
@@ -167,6 +172,10 @@ def api_redeem_invite():
     if not user:
         return jsonify({'ok': False, 'error': 'invalid_invite'}), 400
     g.auth_status, g.auth_payload = 'ok', user
+    notify_action(
+        user,
+        f"✅ <b>Приглашение активировано</b>\nПрофиль <b>{_esc(user.get('full_name'))}</b> подключён к UniLoad.",
+    )
     return jsonify(_build_bootstrap(get_current_lang()))
 
 
@@ -202,9 +211,11 @@ def api_assign():
     teacher_id = int(data['teacher_id'])
     replace_tid = data.get('replace_teacher_id')
     snap = quick_assign_stream(item_id, teacher_id, _actor(g.auth_payload), replace_tid)
+    load_str = describe_teacher_load(teacher_id)
+    load_line = f"\n📊 Нагрузка: <b>{load_str}</b>" if load_str else ""
     notify_action(
         g.auth_payload,
-        f"📌 <b>Назначение</b>: {describe_teacher(teacher_id)} → {describe_stream(item_id)}\n👤 {_esc(_actor(g.auth_payload))}",
+        f"📌 <b>Назначение</b>: {describe_teacher(teacher_id)} → {describe_stream(item_id)}{load_line}\n👤 {_esc(_actor(g.auth_payload))}",
         target_teacher_ids=[teacher_id, replace_tid],
     )
     return jsonify({'ok': True, 'undo': snap, **_build_bootstrap(get_current_lang())})
@@ -334,10 +345,11 @@ def api_inbox_resolve(req_id):
     resolve_request(req_id, st)
     items = list_requests(get_current_lang())
     req_row = next((r for r in items if r['id'] == req_id), None)
-    st_label = 'Принято' if st == 'approved' else 'Отклонено'
+    st_label = '✅ Принята' if st == 'approved' else '❌ Отклонена'
+    msg_snippet = f"\n📝 «{_esc((req_row.get('message') or '')[:120])}»" if req_row and req_row.get('message') else ""
     notify_action(
         g.auth_payload,
-        f"📩 <b>Статус заявки: {st_label}</b>\n👤 {_esc(_actor(g.auth_payload))}",
+        f"📩 <b>Заявка {st_label}</b>{msg_snippet}\n👤 {_esc(_actor(g.auth_payload))}",
         target_teacher_ids=[req_row['teacher_id']] if req_row else None,
     )
     return jsonify({'ok': True, 'items': items})

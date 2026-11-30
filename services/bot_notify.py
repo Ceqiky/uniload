@@ -1,6 +1,7 @@
-"""Lightweight asynchronous Telegram Bot API notifications for UniLoad actions."""
+"""Telegram Bot API helpers and asynchronous chat notifications for UniLoad."""
 import html
 import json
+import logging
 import os
 import threading
 import urllib.error
@@ -9,34 +10,66 @@ import urllib.request
 import config
 from database import get_db
 
+log = logging.getLogger(__name__)
+
 
 def _esc(val):
     return html.escape(str(val or ''), quote=False)
 
 
-def _post_send_message(chat_id, text):
+def telegram_api_call(method, payload, timeout=6):
+    """Calls Telegram Bot API method safely. Returns parsed JSON dict or None."""
     token = config.BOT_TOKEN
-    if not token or not chat_id or os.getenv('UNILOAD_DISABLE_BOT_NOTIFY') == '1':
-        return
-    url = f'https://api.telegram.org/bot{token}/sendMessage'
-    payload = json.dumps({
-        'chat_id': int(chat_id),
-        'text': text,
-        'parse_mode': 'HTML',
-        'disable_web_page_preview': True,
-    }).encode('utf-8')
+    if not token or os.getenv('UNILOAD_DISABLE_BOT_NOTIFY') == '1':
+        return None
+    url = f'https://api.telegram.org/bot{token}/{method}'
     req = urllib.request.Request(
         url,
-        data=payload,
+        data=json.dumps(payload).encode('utf-8'),
         headers={'Content-Type': 'application/json'},
         method='POST',
     )
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            resp.read()
-    except (urllib.error.URLError, TimeoutError, ValueError):
-        # Never crash or slow down Mini App requests if a user hasn't started the bot
-        pass
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as err:
+        log.debug('Telegram API %s failed: %s', method, err)
+        return None
+
+
+def get_webapp_url(fallback_base=None):
+    url = (config.WEB_APP_URL or '').strip()
+    if url.startswith('https://'):
+        return url
+    if fallback_base and str(fallback_base).startswith('https://'):
+        return f"{str(fallback_base).rstrip('/')}/mobile"
+    return f'https://t.me/{config.BOT_USERNAME}/{config.APP_SHORT_NAME}'
+
+
+def webapp_inline_markup(label='📱 Открыть UniLoad', fallback_base=None):
+    url = get_webapp_url(fallback_base)
+    if url.startswith('https://t.me/'):
+        btn = {'text': label, 'url': url}
+    else:
+        btn = {'text': label, 'web_app': {'url': url}}
+    return {'inline_keyboard': [[btn]]}
+
+
+def _post_send_message(chat_id, text, reply_markup=None):
+    token = config.BOT_TOKEN
+    if not token or not chat_id or os.getenv('UNILOAD_DISABLE_BOT_NOTIFY') == '1':
+        return
+    payload = {
+        'chat_id': int(chat_id),
+        'text': text,
+        'parse_mode': 'HTML',
+        'disable_web_page_preview': True,
+    }
+    if reply_markup is not None:
+        payload['reply_markup'] = reply_markup
+    elif (config.WEB_APP_URL or '').startswith('https://'):
+        payload['reply_markup'] = webapp_inline_markup()
+    telegram_api_call('sendMessage', payload, timeout=5)
 
 
 def send_telegram_message(chat_id, text):
@@ -67,6 +100,22 @@ def describe_teacher(teacher_id):
     if not row:
         return f'ППС #{teacher_id}'
     return _esc(row['short_name'] or row['full_name'])
+
+
+def describe_teacher_load(teacher_id):
+    if not teacher_id:
+        return ''
+    conn = get_db()
+    t = conn.execute("SELECT rate, target_credits_year FROM teachers WHERE id = ?", (teacher_id,)).fetchone()
+    row = conn.execute("SELECT COALESCE(SUM(assigned_credits), 0) AS cr FROM assignments WHERE teacher_id = ?", (teacher_id,)).fetchone()
+    conn.close()
+    if not t:
+        return ''
+    cur = round(float(row['cr'] or 0), 1)
+    target = round(float(t['target_credits_year'] or (t['rate'] or 1.0) * 65.0), 1)
+    cur_s = int(cur) if cur.is_integer() else f'{cur:.1f}'
+    tgt_s = int(target) if target.is_integer() else f'{target:.1f}'
+    return f'{cur_s} / {tgt_s} кред'
 
 
 def notify_action(actor_user, text, target_teacher_ids=None, include_admins=True):

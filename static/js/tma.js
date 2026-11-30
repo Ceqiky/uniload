@@ -50,7 +50,7 @@
             search_teachers: 'ФИО, должность, компетенции…',
             f_all: 'Все',
             f_free: 'Свободные',
-            f_assigned: 'Распределены',
+            f_assigned: 'Назначены',
             f_sem1_full: '1 семестр',
             f_sem2_full: '2 семестр',
             f_split_full: 'Несколько лекторов (Сплит)',
@@ -60,10 +60,18 @@
             f_sem2: '2 сем',
             f_lec: 'Лекции',
             f_mag: 'Магистратура',
+            filters_title: 'Фильтры',
+            filter_sem_lbl: 'Семестр',
+            filter_comp_lbl: 'Состав лекторов',
+            filter_any: 'Любой',
+            filter_split_only: 'Несколько лекторов',
+            filter_reset: 'Сбросить',
+            filter_done: 'Готово',
             tf_all: 'Все',
             tf_staff: 'Штат',
             tf_vac_dept: 'Вакансии кафедры',
             tf_imbalance: 'Перегруз/Недогруз',
+            tf_imb_short: 'Перекос',
             tf_over: 'Перегруз',
             tf_under: 'Недогруз',
             tf_norm: 'В норме',
@@ -170,18 +178,27 @@
             bal_transfer: 'Передать',
             bal_empty: 'Перегрузок и свободных потоков нет',
             bal_closed: 'План закрыт',
+            bal_assigned_title: 'План распределён',
+            bal_balanced_sub: 'баланс в норме',
+            bal_imbalance_sub: 'с перекосом',
             bal_norm: 'В норме',
             bal_imbalance: 'Перекос',
             bal_vac: 'Вакансии',
-            bal_tab_attn: 'Внимание',
+            bal_tab_attn: 'Перекос',
             bal_tab_recs: 'Рекомендации',
+            bal_recs_count: 'Рекомендации',
+            bal_apply_all_short: 'Применить все',
+            bal_transfer_short: 'Передать',
             bal_why: 'Почему:',
             bal_unassigned_streams: 'Потоки без преподавателя',
             bal_open_list: 'Открыть список',
             hub_inbox: 'Заявки',
             hub_reports: 'Документы',
             hub_access: 'Доступ',
-            f2_list_title: 'Индивидуальные планы (Форма №2)',
+            docs_summary_title: 'Сводные документы',
+            docs_f3_sub: 'Лист А4 · вся кафедра',
+            docs_csv_sub: 'Таблица CSV',
+            f2_list_title: 'Индивидуальные планы · Форма №2',
             f2_badge: 'План в PDF',
             open_f3_a4: 'Сводная ведомость кафедры (Форма №3)',
             open_f2_a4: 'Индивидуальный план (Форма №2)',
@@ -251,10 +268,18 @@
             f_sem2: '2 сем',
             f_lec: 'Дәрістер',
             f_mag: 'Магистратура',
+            filters_title: 'Сүзгілер',
+            filter_sem_lbl: 'Семестр',
+            filter_comp_lbl: 'Оқытушылар құрамы',
+            filter_any: 'Кез келген',
+            filter_split_only: 'Бірнеше оқытушы',
+            filter_reset: 'Тазалау',
+            filter_done: 'Дайын',
             tf_all: 'Барлығы',
             tf_staff: 'Штат',
             tf_vac_dept: 'Кафедра бос орындары',
             tf_imbalance: 'Артық/Кем жүктеме',
+            tf_imb_short: 'Ауытқу',
             tf_over: 'Артық',
             tf_under: 'Кем',
             tf_norm: 'Қалыпты',
@@ -361,18 +386,27 @@
             bal_transfer: 'Аудару',
             bal_empty: 'Артық жүктеме мен бос ағындар жоқ',
             bal_closed: 'Жоспар жабылды',
+            bal_assigned_title: 'Жоспар бөлінді',
+            bal_balanced_sub: 'теңгерім қалыпты',
+            bal_imbalance_sub: 'ауытқуы бар',
             bal_norm: 'Қалыпты',
             bal_imbalance: 'Ауытқу',
             bal_vac: 'Бос орындар',
-            bal_tab_attn: 'Назар',
+            bal_tab_attn: 'Ауытқу',
             bal_tab_recs: 'Ұсыныстар',
+            bal_recs_count: 'Ұсыныстар',
+            bal_apply_all_short: 'Бәрін қолдану',
+            bal_transfer_short: 'Аудару',
             bal_why: 'Неге:',
             bal_unassigned_streams: 'Оқытушысыз ағындар',
             bal_open_list: 'Тізімді ашу',
             hub_inbox: 'Өтініштер',
             hub_reports: 'Құжаттар',
             hub_access: 'Рұқсат',
-            f2_list_title: 'Жеке жоспарлар (№2 нысан)',
+            docs_summary_title: 'Жиынтық құжаттар',
+            docs_f3_sub: 'А4 парағы · бүкіл кафедра',
+            docs_csv_sub: 'CSV кестесі',
+            f2_list_title: 'Жеке жоспарлар · №2 нысан',
             f2_badge: 'PDF жоспар',
             open_f3_a4: 'Кафедраның жиынтық ведомосі (№3 нысан)',
             open_f2_a4: 'Жеке жоспар (№2 нысан)',
@@ -439,7 +473,8 @@
         hubTab: 'reports',
         streamFilter: 'all',
         streamStatus: 'all',
-        streamChip: '',
+        streamSem: '',
+        streamSplit: false,
         balTab: 'recs',
         a4Zoom: 1,
         teacherFilter: 'all',
@@ -597,56 +632,40 @@
         if (input.value !== state.search) input.value = state.search;
         document.getElementById('searchClear').style.display = state.search ? 'block' : 'none';
 
+        // One compact segmented row per tab — no horizontally scrolling chip strips
+        // (they drifted diagonally under the finger and ate vertical space).
         const chipsEl = document.getElementById('filterChips');
+        const filterBtn = document.getElementById('filterBtn');
+        const seg = (defs, cur, action) => `
+            <div class="segmented filter-seg">
+                ${defs.map(([k, lbl, cnt]) => `
+                    <button type="button" class="${cur === k ? 'active' : ''}" data-action="${action}" data-val="${k}">
+                        <span>${esc(lbl)}</span><span class="seg-count num">${cnt}</span>
+                    </button>`).join('')}
+            </div>`;
+
         if (state.tab === 'streams') {
-            const counts = {
-                all: state.streams.length,
-                free: state.streams.filter((s) => s.status !== 'full').length,
-                assigned: state.streams.filter((s) => s.status === 'full').length,
-                sem1: state.streams.filter((s) => s.semester === 1).length,
-                sem2: state.streams.filter((s) => s.semester === 2).length,
-                split: state.streams.filter((s) => s.is_split).length,
-            };
-            const segDefs = [
-                ['all', tr('f_all'), counts.all],
-                ['free', tr('f_free'), counts.free],
-                ['assigned', tr('f_assigned'), counts.assigned],
-            ];
-            const chipDefs = [
-                ['sem1', tr('f_sem1_full'), counts.sem1],
-                ['sem2', tr('f_sem2_full'), counts.sem2],
-                ['split', tr('f_split_full'), counts.split],
-            ];
-            chipsEl.className = 'filter-stack';
-            chipsEl.innerHTML = `
-                <div class="segmented compact filter-seg">
-                    ${segDefs.map(([k, lbl, cnt]) => `
-                        <button type="button" class="${state.streamStatus === k ? 'active' : ''}" data-action="stream-status" data-val="${k}">
-                            <span>${esc(lbl)}</span>
-                            <span class="chip-count num">${cnt}</span>
-                        </button>`).join('')}
-                </div>
-                <div class="chips">
-                    ${chipDefs.map(([k, lbl, cnt]) => `
-                        <button type="button" class="chip ${state.streamChip === k ? 'active' : ''}" data-action="stream-chip" data-val="${k}">
-                            ${esc(lbl)} <span class="chip-count num">${cnt}</span>
-                        </button>`).join('')}
-                </div>`;
+            const free = state.streams.filter((s) => s.status !== 'full').length;
+            chipsEl.className = 'filter-row';
+            chipsEl.innerHTML = seg([
+                ['all', tr('f_all'), state.streams.length],
+                ['free', tr('f_free'), free],
+                ['assigned', tr('f_assigned'), state.streams.length - free],
+            ], state.streamStatus, 'stream-status');
+            if (filterBtn) {
+                filterBtn.style.display = '';
+                document.getElementById('filterDot').style.display = (state.streamSem || state.streamSplit) ? 'block' : 'none';
+            }
         } else {
-            const staffCnt = state.teachers.filter((t) => !t.is_vacancy).length;
-            const vacCnt = state.teachers.filter((t) => t.is_vacancy).length;
-            const imbalanceCnt = state.teachers.filter((t) => !t.is_vacancy && (t.status === 'overload' || t.status === 'underload')).length;
-            const defs = [
+            if (filterBtn) filterBtn.style.display = 'none';
+            const staff = state.teachers.filter((t) => !t.is_vacancy);
+            chipsEl.className = 'filter-row';
+            chipsEl.innerHTML = seg([
                 ['all', tr('tf_all'), state.teachers.length],
-                ['staff', tr('tf_staff'), staffCnt],
-                ['vacancy', tr('tf_vac_dept'), vacCnt],
-                ['imbalance', tr('tf_imbalance'), imbalanceCnt],
-            ];
-            chipsEl.className = 'chips';
-            chipsEl.innerHTML = defs.map(([k, lbl, cnt]) => `
-                <button type="button" class="chip ${state.teacherFilter === k ? 'active' : ''}" data-action="teacher-filter" data-val="${k}">
-                    ${esc(lbl)} <span class="chip-count num">${cnt}</span>
-                </button>`).join('');
+                ['staff', tr('tf_staff'), staff.length],
+                ['vacancy', tr('tf_vac'), state.teachers.length - staff.length],
+                ['imbalance', tr('tf_imb_short'), staff.filter((t) => t.status === 'overload' || t.status === 'underload').length],
+            ], state.teacherFilter, 'teacher-filter');
         }
     }
 
@@ -659,9 +678,8 @@
             }
             if (state.streamStatus === 'free' && s.status === 'full') return false;
             if (state.streamStatus === 'assigned' && s.status !== 'full') return false;
-            if (state.streamChip === 'sem1' && s.semester !== 1) return false;
-            if (state.streamChip === 'sem2' && s.semester !== 2) return false;
-            if (state.streamChip === 'split' && !s.is_split) return false;
+            if (state.streamSem && String(s.semester) !== String(state.streamSem)) return false;
+            if (state.streamSplit && !s.is_split) return false;
             return true;
         });
     }
@@ -671,10 +689,10 @@
     let lastViewKey = '';
     function viewKey() {
         return [state.authStatus, state.tab, state.hubTab, state.balTab, state.streamStatus,
-            state.streamChip, state.teacherFilter, state.bulkMode ? 'b' : ''].join('|');
+            state.streamSem, state.streamSplit ? 'sp' : '', state.teacherFilter, state.bulkMode ? 'b' : ''].join('|');
     }
     function playEntrance(el) {
-        const kids = el.querySelectorAll('.card, .swipe-card, .kpi-box, .hero-card, .dash-card, .profile-hero, .segmented');
+        const kids = el.querySelectorAll('.card, .swipe-card, .kpi-box, .hero-card, .dash-card, .profile-hero, .segmented, .ios-group');
         const n = Math.min(kids.length, 14);
         for (let i = 0; i < kids.length; i++) kids[i].style.setProperty('--i', Math.min(i, n));
         el.classList.remove('animate');
@@ -716,12 +734,28 @@
                 <button class="link-btn" data-action="toggle-bulk">${esc(state.bulkMode ? tr('bulk_cancel') : tr('bulk_enter'))}</button>
             </div>` : '';
 
+        const activeTags = [];
+        if (state.streamSem) activeTags.push(`${state.streamSem} ${tr('sem')} ×`);
+        if (state.streamSplit) activeTags.push(`${tr('f_split')} ×`);
+        const tagsHtml = activeTags.map((t) =>
+            `<button type="button" class="filter-pill" data-action="clear-stream-filters">${esc(t)}</button>`
+        ).join('');
+        const topStrip = `<div class="section-bar">
+            <div class="section-left">
+                <span class="num">${esc(tr('streams_found'))}: ${list.length}</span>
+                ${tagsHtml}
+            </div>
+            ${headRight}
+        </div>`;
+
         if (!list.length) {
-            return `<div class="section-bar"><span>${esc(tr('streams_found'))}: 0</span>${headRight}</div>
-                    <div class="empty-state">${esc(tr('nothing_found'))}</div>`;
+            return `${topStrip}<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
         }
 
-        const cardItems = list.map((s) => {
+        const semOrder = [...new Set(list.map((s) => s.semester))].sort((a, b) => a - b);
+        const showGroupHeaders = semOrder.length > 1;
+
+        const renderStreamCard = (s) => {
             const sel = state.bulkIds.has(s.id);
             let allocHtml = '';
             if (!s.allocations.length) {
@@ -741,7 +775,7 @@
                     allocHtml += `<span class="pill pill-free">+${fmt(s.remaining)} ${esc(tr('free_rem'))}</span>`;
                 }
             }
-            return { sem: s.semester, html: `
+            return `
             <article class="card ${canAssign ? 'tap' : ''} ${sel ? 'selected' : ''}" data-action="open-stream" data-id="${s.id}">
                 <div class="stream-row">
                     ${state.bulkMode ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
@@ -750,34 +784,32 @@
                             <div class="stream-title">${esc(s.discipline)}</div>
                             <span class="pill ${s.with_lecture ? 'pill-lec' : 'pill-lab'}">${esc(s.with_lecture ? tr('lec_badge') : tr('lab_badge'))}</span>
                         </div>
-                        <div style="margin-top:5px;">
-                            <span class="meta-tag">${esc(s.groups)}</span>
-                        </div>
-                        <div class="meta-line num" style="margin-top:5px;">
-                            <span><strong>${fmt(s.credits)}</strong> ${esc(tr('cr'))} (${s.hours} ${esc(tr('hr'))})</span>
-                            <span>· ${s.semester} ${esc(tr('sem'))}</span>
+                        <div class="stream-groups">${esc(s.groups)}</div>
+                        <div class="meta-line num">
+                            <span><strong>${fmt(s.credits)}</strong> ${esc(tr('cr'))} · ${s.hours} ${esc(tr('hr'))}</span>
+                            ${!showGroupHeaders ? `<span>· ${s.semester} ${esc(tr('sem'))}</span>` : ''}
                             ${s.level >= 1 ? `<span class="pill pill-mag">${esc(tr('mag_badge'))}</span>` : ''}
                         </div>
                         <div class="alloc-footer">
                             <div class="alloc-chips">${allocHtml}</div>
-                            ${canAssign && !state.bulkMode ? `<span class="muted t-md">›</span>` : ''}
+                            ${canAssign && !state.bulkMode ? `<span class="ios-chev">›</span>` : ''}
                         </div>
                     </div>
                 </div>
-            </article>` };
-        });
+            </article>`;
+        };
 
-        // Sticky semester sections keep orientation in a 100+ card list.
-        const semOrder = [...new Set(cardItems.map((c) => c.sem))].sort((a, b) => a - b);
-        const sections = semOrder.map((sem) => {
-            const items = cardItems.filter((c) => c.sem === sem);
-            return `<section class="list-section">
-                <div class="sticky-head"><span>${sem} ${esc(tr('sem'))}</span><span class="num">${items.length}</span></div>
-                ${items.map((c) => c.html).join('')}
-            </section>`;
-        }).join('');
+        const bodyHtml = showGroupHeaders
+            ? semOrder.map((sem) => {
+                const items = list.filter((s) => s.semester === sem);
+                return `<section class="list-section">
+                    <div class="sticky-head"><span>${sem} ${esc(tr('sem'))}</span><span class="num">${items.length}</span></div>
+                    ${items.map(renderStreamCard).join('')}
+                </section>`;
+            }).join('')
+            : list.map(renderStreamCard).join('');
 
-        return `<div class="section-bar"><span class="num">${esc(tr('streams_found'))}: ${list.length}</span>${headRight}</div>${sections}`;
+        return topStrip + bodyHtml;
     }
 
     function renderTeachersView() {
@@ -848,32 +880,44 @@
             (a, s) => a + s.allocations.reduce((x, al) => x + Number(al.credits || 0), 0), 0);
         const pct = totalCr ? Math.min(100, Math.round((assignedCr / totalCr) * 100)) : 0;
         const normCnt = staff.filter((t) => t.status !== 'overload' && t.status !== 'underload').length;
-        const underCnt = staff.filter((t) => t.status === 'underload').length;
-        const overCnt = staff.filter((t) => t.status === 'overload').length;
+        const imbalanceCnt = staff.filter((t) => t.status === 'overload' || t.status === 'underload').length;
         const vacCnt = state.teachers.filter((t) => t.is_vacancy && !t.is_pool).length;
-        const R = 30, C = 2 * Math.PI * R;
+        const R = 27, C = 2 * Math.PI * R;
         const ringColor = pct >= 95 ? 'var(--ok)' : (pct >= 70 ? 'var(--warn)' : 'var(--err)');
+        const title = pct >= 100 ? tr('bal_closed') : tr('bal_assigned_title');
+        const sub = `${fmt(assignedCr)} / ${fmt(totalCr)} ${tr('cr')} · ${imbalanceCnt ? `${imbalanceCnt} ${tr('bal_imbalance_sub')}` : tr('bal_balanced_sub')}`;
 
         return `
         <div class="dash-card">
-            <div class="dash-ring">
-                <svg width="76" height="76" viewBox="0 0 76 76" aria-hidden="true">
-                    <circle cx="38" cy="38" r="${R}" class="ring-bg"/>
-                    <circle cx="38" cy="38" r="${R}" class="ring-fg" stroke="${ringColor}"
-                        stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct / 100)).toFixed(1)}"
-                        style="--ring-c:${C.toFixed(1)}"/>
-                </svg>
-                <div class="ring-val num">${pct}<small>%</small></div>
+            <div class="dash-top">
+                <div class="dash-ring">
+                    <svg width="68" height="68" viewBox="0 0 68 68" aria-hidden="true">
+                        <circle cx="34" cy="34" r="${R}" class="ring-bg"/>
+                        <circle cx="34" cy="34" r="${R}" class="ring-fg" stroke="${ringColor}"
+                            stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct / 100)).toFixed(1)}"
+                            style="--ring-c:${C.toFixed(1)}"/>
+                    </svg>
+                    <div class="ring-val num">${pct}%</div>
+                </div>
+                <div class="dash-info">
+                    <div class="t-lg">${esc(title)}</div>
+                    <div class="t-sm muted num">${esc(sub)}</div>
+                </div>
             </div>
-            <div class="dash-info">
-                <div class="t-lg">${esc(tr('bal_closed'))}</div>
-                <div class="t-sm muted num">${fmt(assignedCr)} / ${fmt(totalCr)} ${esc(tr('cr'))}</div>
+            <div class="dash-stats num">
+                <button type="button" class="dash-stat" data-action="goto-teachers-filter" data-val="staff">
+                    <div class="dash-stat-val">${normCnt}</div>
+                    <div class="dash-stat-lbl">${esc(tr('bal_norm'))}</div>
+                </button>
+                <button type="button" class="dash-stat" data-action="bal-tab" data-val="attn">
+                    <div class="dash-stat-val ${imbalanceCnt ? 'c-warn' : ''}">${imbalanceCnt}</div>
+                    <div class="dash-stat-lbl">${esc(tr('bal_imbalance'))}</div>
+                </button>
+                <button type="button" class="dash-stat" data-action="goto-teachers-filter" data-val="vacancy">
+                    <div class="dash-stat-val">${vacCnt}</div>
+                    <div class="dash-stat-lbl">${esc(tr('bal_vac'))}</div>
+                </button>
             </div>
-        </div>
-        <div class="kpi-grid num">
-            <div class="kpi-box"><div class="kpi-val c-ok">${normCnt}</div><div class="kpi-lbl">${esc(tr('bal_norm'))}</div></div>
-            <div class="kpi-box"><div class="kpi-val c-warn">${underCnt + overCnt}</div><div class="kpi-lbl">${esc(tr('bal_imbalance'))}</div></div>
-            <div class="kpi-box"><div class="kpi-val" style="color:var(--purple);">${vacCnt}</div><div class="kpi-lbl">${esc(tr('bal_vac'))}</div></div>
         </div>`;
     }
 
@@ -915,11 +959,14 @@
     }
 
     function renderBalanceView() {
+        const imbalanceCnt = state.teachers.filter((t) => !t.is_vacancy && (t.status === 'overload' || t.status === 'underload')).length;
         const seg = `
         <div class="segmented">
-            <button class="${state.balTab === 'attn' ? 'active' : ''}" data-action="bal-tab" data-val="attn">${esc(tr('bal_tab_attn'))}</button>
             <button class="${state.balTab === 'recs' ? 'active' : ''}" data-action="bal-tab" data-val="recs">
                 ${esc(tr('bal_tab_recs'))}${state.suggestions.length ? ` (${state.suggestions.length})` : ''}
+            </button>
+            <button class="${state.balTab === 'attn' ? 'active' : ''}" data-action="bal-tab" data-val="attn">
+                ${esc(tr('bal_tab_attn'))}${imbalanceCnt ? ` (${imbalanceCnt})` : ''}
             </button>
         </div>`;
         const kpi = renderBalanceDashboard() + seg;
@@ -929,42 +976,38 @@
             return kpi + `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
         }
 
-        const applyAllBtn = `
-        <button class="btn btn-primary btn-block" style="margin-bottom:12px;" data-action="apply-all-plan">
-            ${esc(tr('bal_apply_all'))} (${state.suggestions.length})
-        </button>`;
+        const headerStrip = `
+        <div class="section-bar">
+            <span class="num">${esc(tr('bal_recs_count'))}: ${state.suggestions.length}</span>
+            <button class="link-btn" data-action="apply-all-plan">${esc(tr('bal_apply_all_short'))}</button>
+        </div>`;
 
         const cards = state.suggestions.map((sg, idx) => {
             const s = sg.stream;
             const c = sg.candidate;
             const fromHtml = sg.from_teacher
-                ? `<span class="c-err fw-6">${esc(sg.from_teacher.short_name)} (${sg.from_teacher.percent}%)</span> → `
-                : `<span class="c-err fw-6">${esc(tr('unassigned'))}</span> → `;
+                ? `<span class="${sg.from_teacher.status === 'overload' ? 'c-warn' : 'muted'}">${esc(sg.from_teacher.short_name)} (${sg.from_teacher.percent}%)</span> → `
+                : `<span class="c-warn">${esc(tr('unassigned'))}</span> → `;
+            const why = (c.reasons || []).map(reasonText).filter(Boolean).join(' · ');
             return `
             <article class="card">
                 <div class="stream-head">
                     <div class="stream-title">${esc(s.discipline)}</div>
-                    <span class="pill pill-ok num">${c.score}%</span>
+                    <span class="t-xs muted num">${c.score}%</span>
                 </div>
-                <div class="meta-line">
-                    <span class="meta-tag">${esc(s.groups)}</span>
-                    <span class="num"><strong>${fmt(sg.credits)}</strong> ${esc(tr('cr'))} · ${s.semester} ${esc(tr('sem'))}</span>
+                <div class="stream-groups">${esc(s.groups)} · ${fmt(sg.credits)} ${esc(tr('cr'))} · ${s.semester} ${esc(tr('sem'))}</div>
+                <div class="t-sm" style="margin:8px 0 4px;">
+                    ${fromHtml}<strong>${esc(c.short_name)}</strong>
+                    <span class="muted t-xs num">(+${fmt(c.free)})</span>
                 </div>
-                <div class="t-sm" style="margin:9px 0;">
-                    ${fromHtml}<strong class="c-ok">${esc(c.short_name)}</strong>
-                    <span class="muted t-xs num">(+${fmt(c.free)} ${esc(tr('free_rem'))})</span>
-                </div>
-                ${(() => {
-                    const why = (c.reasons || []).map(reasonText).filter(Boolean).join(' · ');
-                    return why ? `<div class="why-line t-xs"><span class="why-lbl">${esc(tr('bal_why'))}</span> ${esc(why)}</div>` : '';
-                })()}
-                <button class="btn btn-primary btn-sm btn-block" data-action="apply-one-sug" data-idx="${idx}">
-                    ${esc(tr('bal_transfer'))} ${fmt(sg.credits)} ${esc(tr('cr'))} → ${esc(c.short_name)}
+                ${why ? `<div class="why-line t-xs">${esc(why)}</div>` : ''}
+                <button class="btn btn-soft btn-block" data-action="apply-one-sug" data-idx="${idx}">
+                    ${esc(tr('bal_transfer_short'))} ${fmt(sg.credits)} ${esc(tr('cr'))} → ${esc(c.short_name)}
                 </button>
             </article>`;
         }).join('');
 
-        return kpi + applyAllBtn + cards;
+        return kpi + headerStrip + cards;
     }
 
     function renderHubView() {
@@ -986,41 +1029,44 @@
 
     function renderReportsPane() {
         const gsheetsUrl = `/api/tma/export/gsheets?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
-
         const staffOnly = state.teachers.filter((t) => !t.is_vacancy);
+        const docSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
+        const tblSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>`;
 
         return `
-        <div class="card">
-            <div style="display:flex;flex-direction:column;gap:8px;">
-                <button class="btn btn-primary btn-block" data-action="preview-form3">
-                    ${esc(tr('open_f3_a4'))}
-                </button>
-                <button class="btn btn-ghost btn-block" data-action="ext-download" data-url="${esc(gsheetsUrl)}" data-fn="uniload_google_sheets.csv">
-                    ${esc(tr('exp_gsheets'))}
-                </button>
-            </div>
+        <div class="ios-group-head">${esc(tr('docs_summary_title'))}</div>
+        <div class="ios-group">
+            <button type="button" class="ios-row" data-action="preview-form3">
+                ${docSvg}
+                <div class="ios-row-body">
+                    <div class="ios-row-title">${esc(tr('open_f3_a4'))}</div>
+                    <div class="ios-row-sub">${esc(tr('docs_f3_sub'))}</div>
+                </div>
+                <span class="ios-chev">›</span>
+            </button>
+            <button type="button" class="ios-row" data-action="ext-download" data-url="${esc(gsheetsUrl)}" data-fn="uniload_google_sheets.csv">
+                ${tblSvg}
+                <div class="ios-row-body">
+                    <div class="ios-row-title">${esc(tr('exp_gsheets'))}</div>
+                    <div class="ios-row-sub">${esc(tr('docs_csv_sub'))}</div>
+                </div>
+                <span class="ios-chev">›</span>
+            </button>
         </div>
-        <div class="section-bar" style="margin-top:14px;">
+        <div class="ios-group-head">
             <span>${esc(tr('f2_list_title'))}</span>
-            <span class="muted num">${staffOnly.length}</span>
+            <span class="num">${staffOnly.length}</span>
         </div>
-        ${staffOnly.map((t) => {
-            const color = t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)');
-            return `
-            <div class="card tap row-between" data-action="preview-form2" data-id="${t.id}">
-                <div style="min-width:0;flex:1;padding-right:8px;">
-                    <div class="t-md" style="font-weight:600;">${esc(t.short_name)}</div>
-                    <div class="t-xs muted" style="margin-top:2px;">${esc(t.position)} · ${t.rate} ${esc(tr('rate_short'))}</div>
-                    <div class="t-xs num" style="margin-top:3px;color:${color};font-weight:600;">
-                        ${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))} (${t.percent}%)
+        <div class="ios-group">
+            ${staffOnly.map((t) => `
+                <button type="button" class="ios-row" data-action="preview-form2" data-id="${t.id}">
+                    <div class="ios-row-body">
+                        <div class="ios-row-title">${esc(t.short_name)}</div>
+                        <div class="ios-row-sub">${esc(t.position)} · ${t.rate} ${esc(tr('rate_short'))}</div>
                     </div>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                    <span class="pill pill-lec num" style="padding:4px 8px;font-size:11px;">PDF</span>
-                    <span class="c-accent fw-6 t-sm">›</span>
-                </div>
-            </div>`;
-        }).join('')}`;
+                    <span class="ios-chev">›</span>
+                </button>`).join('')}
+        </div>`;
     }
 
     function renderInboxPane() {
@@ -1914,6 +1960,31 @@
             return;
         }
 
+        if (ctx.type === 'stream-filters') {
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:14px;">${esc(tr('filters_title'))}</div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('filter_sem_lbl'))}</label>
+                    <div class="segmented" style="margin-bottom:4px;">
+                        <button type="button" class="${state.streamSem === '' ? 'active' : ''}" data-action="set-stream-sem" data-val="">${esc(tr('f_all'))}</button>
+                        <button type="button" class="${state.streamSem === '1' ? 'active' : ''}" data-action="set-stream-sem" data-val="1">${esc(tr('f_sem1_full'))}</button>
+                        <button type="button" class="${state.streamSem === '2' ? 'active' : ''}" data-action="set-stream-sem" data-val="2">${esc(tr('f_sem2_full'))}</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('filter_comp_lbl'))}</label>
+                    <div class="segmented" style="margin-bottom:4px;">
+                        <button type="button" class="${!state.streamSplit ? 'active' : ''}" data-action="set-stream-split" data-val="0">${esc(tr('filter_any'))}</button>
+                        <button type="button" class="${state.streamSplit ? 'active' : ''}" data-action="set-stream-split" data-val="1">${esc(tr('filter_split_only'))}</button>
+                    </div>
+                </div>
+                <div style="display:flex;gap:8px;margin-top:14px;">
+                    <button type="button" class="btn btn-ghost" style="flex:1;" data-action="clear-stream-filters">${esc(tr('filter_reset'))}</button>
+                    <button type="button" class="btn btn-primary" style="flex:1;" data-action="close-sheet">${esc(tr('filter_done'))}</button>
+                </div>`;
+            return;
+        }
+
         if (ctx.type === 'note') {
             sheetBody.innerHTML = `
                 <div class="t-lg" style="margin-bottom:10px;">${esc(tr('my_note_btn'))}</div>
@@ -2014,11 +2085,28 @@
                 haptic.select();
                 state.streamStatus = actEl.dataset.val;
                 renderAll();
-            } else if (act === 'stream-chip') {
+            } else if (act === 'open-filter-sheet') {
+                haptic.tap();
+                openSheet({ type: 'stream-filters' });
+            } else if (act === 'set-stream-sem') {
                 haptic.select();
-                const val = actEl.dataset.val;
-                state.streamChip = state.streamChip === val ? '' : val;
+                state.streamSem = actEl.dataset.val;
                 renderAll();
+                renderSheet();
+            } else if (act === 'set-stream-split') {
+                haptic.select();
+                state.streamSplit = actEl.dataset.val === '1';
+                renderAll();
+                renderSheet();
+            } else if (act === 'clear-stream-filters') {
+                haptic.select();
+                state.streamSem = '';
+                state.streamSplit = false;
+                renderAll();
+                if (state.sheetOpen && state.sheetCtx?.type === 'stream-filters') renderSheet();
+            } else if (act === 'close-sheet') {
+                haptic.tap();
+                closeSheet();
             } else if (act === 'stream-filter') {
                 haptic.select();
                 state.streamStatus = actEl.dataset.val;
@@ -2581,7 +2669,15 @@
                 haptic.select();
                 state.tab = 'streams';
                 state.streamStatus = 'free';
-                state.streamChip = '';
+                state.streamSem = '';
+                state.streamSplit = false;
+                state.search = '';
+                renderAll();
+                document.getElementById('appScroll')?.scrollTo({ top: 0 });
+            } else if (act === 'goto-teachers-filter') {
+                haptic.select();
+                state.tab = 'teachers';
+                state.teacherFilter = actEl.dataset.val || 'all';
                 state.search = '';
                 renderAll();
                 document.getElementById('appScroll')?.scrollTo({ top: 0 });

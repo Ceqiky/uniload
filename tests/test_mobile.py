@@ -371,6 +371,63 @@ class TestTMAAndRBAC(unittest.TestCase):
             self.assertAlmostEqual(sum(a['credits'] for a in s2['allocations']), s2['credits'])
         self.assertTrue(any(cid == 700001 and 'Назначение' in txt for cid, txt in sent))
 
+    def test_10_telegram_bot_webhook_commands(self):
+        from unittest.mock import patch
+        calls = []
+
+        def fake_api(method, payload, timeout=6):
+            calls.append((method, payload))
+            return {'ok': True}
+
+        # Wrong secret -> 403
+        bad = self.client.post('/api/telegram/webhook/wrongsecret', json={'message': {}})
+        self.assertEqual(bad.status_code, 403)
+
+        secret = config.webhook_secret()
+        # Claim admin via /api/tma/claim-admin first so tg_id 700001 is admin
+        admin_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700001, 'first_name': 'Head'})}
+        self.client.post('/api/tma/claim-admin', headers=admin_hdr)
+
+        with patch('services.bot_notify.telegram_api_call', side_effect=fake_api):
+            for cmd, expect_substr in [
+                ('/start', 'UniLoad'),
+                ('/app', 'UniLoad'),
+                ('/myload', 'Бояров'),
+                ('/status', 'Сводка кафедры'),
+                ('/help', 'Команды UniLoad'),
+            ]:
+                calls.clear()
+                r = self.client.post(f'/api/telegram/webhook/{secret}', json={
+                    'message': {
+                        'chat': {'id': 700001},
+                        'from': {'id': 700001, 'first_name': 'Head'},
+                        'text': cmd,
+                    }
+                })
+                self.assertEqual(r.status_code, 200)
+                self.assertTrue(
+                    any(m == 'sendMessage' and expect_substr in p.get('text', '') for m, p in calls),
+                    f"Command {cmd} missing expected '{expect_substr}' in {calls}",
+                )
+
+            # /start inv_<code> links unlinked user cleanly
+            users_list = self.client.get('/api/tma/users', headers=admin_hdr).get_json()['users']
+            unlinked = next(u for u in users_list if not u['linked'])
+            inv_code = unlinked['invite_link'].split('inv_')[-1]
+            calls.clear()
+            r_inv = self.client.post(f'/api/telegram/webhook/{secret}', json={
+                'message': {
+                    'chat': {'id': 8800123},
+                    'from': {'id': 8800123, 'first_name': 'Tester', 'username': 'tester_pps'},
+                    'text': f'/start inv_{inv_code}',
+                }
+            })
+            self.assertEqual(r_inv.status_code, 200)
+            self.assertTrue(any(m == 'sendMessage' and 'Аккаунт привязан' in p.get('text', '') for m, p in calls))
+            users_after = self.client.get('/api/tma/users', headers=admin_hdr).get_json()['users']
+            now_linked = next(u for u in users_after if u['id'] == unlinked['id'])
+            self.assertTrue(now_linked['linked'])
+
 
 if __name__ == '__main__':
     unittest.main()

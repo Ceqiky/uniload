@@ -6,6 +6,7 @@ from database import get_db, init_db, migrate
 from seed_data import seed_database
 from i18n import t, get_current_lang
 from routes_tma import tma_bp
+from services.bot_webhook import bot_bp, ensure_webhook_registered
 from services.load_service import get_dashboard_summary, get_all_teachers_load, get_teacher_profile
 from services.allocator_service import get_recommendations, auto_allocate_remaining
 from services.pdf_service import build_form2_pdf, build_form3_pdf
@@ -16,6 +17,7 @@ from services.gsheets_service import export_google_sheets_csv
 app = Flask(__name__)
 app.secret_key = config.SECRET_KEY
 app.register_blueprint(tma_bp)
+app.register_blueprint(bot_bp)
 
 def ensure_database_ready():
     """Ensure database exists and is populated with initial data."""
@@ -32,9 +34,19 @@ def ensure_database_ready():
 
 ensure_database_ready()
 
+if config.PUBLIC_BASE_URL.startswith('https://') and not app.testing:
+    ensure_webhook_registered(config.PUBLIC_BASE_URL)
+
+
 @app.before_request
 def before_request():
-    if request.blueprint == 'tma':
+    if not app.testing and config.BOT_TOKEN:
+        base = config.PUBLIC_BASE_URL
+        if not base and request.headers.get('X-Forwarded-Proto') == 'https' and request.host:
+            base = f'https://{request.host}'
+        if base:
+            ensure_webhook_registered(base)
+    if request.blueprint in ('tma', 'bot'):
         return
     migrate()
     ensure_default_users()
