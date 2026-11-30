@@ -216,6 +216,17 @@ def api_setup_workspace():
     return jsonify(_build_bootstrap(get_current_lang()))
 
 
+@tma_bp.route('/logout-me', methods=['POST'])
+@require_perm()
+def api_logout_me():
+    user = g.auth_payload
+    uid = user.get('id')
+    if uid:
+        from services.user_service import unlink
+        unlink(uid)
+    return jsonify({'ok': True, 'authStatus': 'unlinked'})
+
+
 @tma_bp.route('/profile', methods=['POST'])
 @require_perm()
 def api_update_my_profile():

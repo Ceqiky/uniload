@@ -641,6 +641,35 @@ class TestTMAAndRBAC(unittest.TestCase):
         self.assertEqual(m_summary['streams_imported'], 2)
         self.assertGreaterEqual(m_summary['teachers_imported'], 2)
 
+    def test_14_logout_me_and_smart_csv_parsing(self):
+        # 1. Test logout-me endpoint: user unlinks themselves
+        hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 880011, 'first_name': 'TestUser', 'username': 'test_logout'})}
+        setup_res = self.client.post('/api/tma/setup-workspace', headers=hdr, json={
+            'full_name': 'Выходящий Пользователь',
+            'dept_name': 'Временная кафедра',
+            'clean_slate': False,
+        }).get_json()
+        self.assertEqual(setup_res['auth_status'], 'ok')
+
+        logout_res = self.client.post('/api/tma/logout-me', headers=hdr).get_json()
+        self.assertTrue(logout_res['ok'])
+        self.assertEqual(logout_res['authStatus'], 'unlinked')
+
+        # Next check should be unlinked
+        boot_res = self.client.get('/api/tma/bootstrap', headers=hdr).get_json()
+        self.assertEqual(boot_res['auth_status'], 'unlinked')
+
+        # 2. Test smart parsing of full university workload file (source_load_data.csv)
+        with open('data/source_load_data.csv', 'rb') as f:
+            csv_bytes = f.read()
+
+        from services.import_service import parse_and_import_workload
+        res = parse_and_import_workload(csv_bytes, filename='source_load_data.csv', replace_existing=False)
+        self.assertGreaterEqual(res['streams_imported'], 100)
+        self.assertGreaterEqual(res['teachers_imported'], 20)
+        self.assertGreaterEqual(res['assignments_imported'], 100)
+
 
 if __name__ == '__main__':
     unittest.main()
+

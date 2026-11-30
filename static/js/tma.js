@@ -287,6 +287,9 @@
             onb_mode_demo: 'Демо-кафедра',
             onb_mode_demo_sub: 'Готовый пример: 62 дисциплины и 24 преподавателя',
             claim_admin_btn: 'Открыть демо-кафедру без настройки →',
+            logout_btn: 'Выйти из аккаунта',
+            logout_action: 'Отвязать Telegram',
+            logout_confirm_desc: 'Ваш Telegram-аккаунт будет отвязан от кафедры. Все данные кафедры сохранятся, и вы сможете войти снова по ссылке или коду.',
             dev_title: 'Выбор профиля (браузер)',
             dev_desc: 'В Telegram профиль определяется автоматически.',
             saved: 'Сохранено',
@@ -547,6 +550,9 @@
             onb_mode_demo: 'Демо-кафедра',
             onb_mode_demo_sub: 'Дайын үлгі: 62 пән және 24 оқытушы',
             claim_admin_btn: 'Демо-кафедраны баптаусыз ашу →',
+            logout_btn: 'Аккаунттан шығу',
+            logout_action: 'Telegram байланысын үзу',
+            logout_confirm_desc: 'Telegram аккаунтыңыз кафедрадан ажыратылады. Барлық деректер сақталады, қайтадан код немесе сілтеме арқылы кіре аласыз.',
             dev_title: 'Профиль таңдау (браузер)',
             dev_desc: 'Telegram ішінде профиль автоматты анықталады.',
             saved: 'Сақталды',
@@ -752,6 +758,10 @@
                     <span class="muted">${esc(tr('import_row_lbl'))}</span>
                     <span class="c-accent fw-6">${esc(tr('import_row_btn'))} ›</span>
                 </div>` : ''}
+                <div class="setting-row" style="cursor:pointer;" data-action="logout-me">
+                    <span class="muted">${esc(tr('logout_btn'))}</span>
+                    <span style="color:var(--err);font-weight:600;">${esc(tr('logout_action'))} ›</span>
+                </div>
             </div>
         </div>`;
     }
@@ -2059,7 +2069,7 @@
 
         if (ctx.type === 'teacher-form') {
             const f = ctx.form;
-            const isSelf = Boolean(ctx.isSelf || (state.user?.role === 'teacher' && state.user?.teacher_id === f.id));
+            const isSelf = Boolean(ctx.isSelf || state.user?.teacher_id === f.id || (state.user?.id && f.user_id && state.user.id === f.user_id));
             const norm = state.department.norm_credits || 65;
             const positions = ['Профессор', 'Доцент', 'Старший преподаватель', 'Преподаватель', 'Ассистент', 'Заведующий кафедрой'];
             const degrees = ['Магистр', 'PhD', 'к.т.н.', 'д.т.н.', 'Без степени'];
@@ -2139,6 +2149,10 @@
                 ${f.id && !ctx.hire && !isSelf ? `
                     <button class="btn btn-danger btn-block" style="margin-top:8px;" data-action="del-teacher" data-id="${f.id}" data-armed="${ctx.confirmDel ? '1' : '0'}">
                         ${esc(ctx.confirmDel ? tr('confirm_del_btn') : tr('delete_btn'))}
+                    </button>` : ''}
+                ${isSelf ? `
+                    <button type="button" class="btn btn-ghost btn-block" style="margin-top:8px;color:var(--err);" data-action="logout-me">
+                        ${esc(tr('logout_btn'))}
                     </button>` : ''}`;
             return;
         }
@@ -2803,6 +2817,21 @@
                 closeSheet();
                 applyBootstrap(d);
                 showToast(tr(wasSelf ? 'profile_saved' : 'saved'));
+            } else if (act === 'logout-me') {
+                const confirmed = window.confirm(tr('logout_confirm_desc'));
+                if (!confirmed) return;
+                haptic.tap('medium');
+                try {
+                    await api('/api/tma/logout-me', { method: 'POST' });
+                } catch (e) {
+                    // proceed even if offline
+                }
+                haptic.ok();
+                closeSheet();
+                state.authStatus = 'unlinked';
+                state.user = null;
+                state.perms = new Set();
+                renderAll();
             } else if (act === 'del-teacher') {
                 if (actEl.dataset.armed !== '1') {
                     haptic.select();
