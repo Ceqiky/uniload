@@ -278,6 +278,9 @@
             onb_subtitle: 'Распределение учебной нагрузки',
             onb_role_teacher: 'Преподаватель',
             onb_role_head: 'Заведующий',
+            onb_fio_lbl: 'ФИО',
+            onb_dept_lbl: 'Кафедра',
+            onb_invite_lbl: 'Код или ссылка приглашения',
             onb_mode_lbl: 'Исходные данные',
             onb_mode_clean: 'Своя таблица Excel',
             onb_mode_clean_sub: 'Чистая база и загрузка вашего файла .xlsx / .csv',
@@ -535,6 +538,9 @@
             onb_subtitle: 'Оқу жүктемесін бөлу жүйесі',
             onb_role_teacher: 'Оқытушы',
             onb_role_head: 'Меңгеруші',
+            onb_fio_lbl: 'Аты-жөніңіз',
+            onb_dept_lbl: 'Кафедра атауы',
+            onb_invite_lbl: 'Шақыру коды немесе сілтемесі',
             onb_mode_lbl: 'Бастапқы деректер',
             onb_mode_clean: 'Өз Excel кестем',
             onb_mode_clean_sub: 'Таза база және .xlsx / .csv файлын жүктеу',
@@ -1443,21 +1449,21 @@
         const roleTab = state.onbTab || 'teacher';
         const mode = state.onbMode || 'clean';
 
-        const keySvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`;
-        const deptSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1M14 9h1M9 13h1M14 13h1M10 21v-4h4v4"/></svg>`;
+        const keySvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`;
+        const deptSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1M14 9h1M9 13h1M14 13h1M10 21v-4h4v4"/></svg>`;
 
         const headerHtml = `
         <div class="onb-header">
-            <div>
+            <div class="onb-brand-wrap">
                 <div class="onb-brand">UniLoad</div>
-                <div class="t-xs muted">${esc(tr('onb_subtitle'))}</div>
+                <div class="onb-subtitle">${esc(tr('onb_subtitle'))}</div>
             </div>
             <div class="seg-lang" role="group" aria-label="Language">
                 <button type="button" data-lang="ru" class="${state.lang === 'ru' ? 'active' : ''}">RU</button>
                 <button type="button" data-lang="kk" class="${state.lang === 'kk' ? 'active' : ''}">KZ</button>
             </div>
         </div>
-        <div class="segmented" style="margin-bottom:14px;">
+        <div class="segmented" style="margin-bottom:18px;">
             <button type="button" class="${roleTab === 'teacher' ? 'active' : ''}" data-action="onb-tab" data-val="teacher">
                 ${esc(tr('onb_role_teacher'))}
             </button>
@@ -1470,55 +1476,58 @@
             return headerHtml + `
             <div class="card onb-card">
                 <div class="onb-card-head">
-                    <span class="sec-icon-btn" style="pointer-events:none;">${keySvg}</span>
+                    <span class="onb-card-icon">${keySvg}</span>
                     <div>
-                        <div class="t-md fw-7">${esc(tr('unlinked_title'))}</div>
-                        <div class="t-xs muted">${esc(tr('unlinked_desc'))}</div>
+                        <div class="onb-card-title">${esc(tr('unlinked_title'))}</div>
+                        <div class="onb-card-desc">${esc(tr('unlinked_desc'))}</div>
                     </div>
                 </div>
-                <input id="inviteCodeInput" class="field-input" placeholder="${esc(tr('invite_ph'))}" style="margin:12px 0 10px;">
-                <button type="button" class="btn btn-primary btn-block" data-action="redeem-invite">${esc(tr('invite_btn'))}</button>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('onb_invite_lbl'))}</label>
+                    <input id="inviteCodeInput" class="field-input" placeholder="${esc(tr('invite_ph'))}">
+                </div>
+                <button type="button" class="btn btn-primary btn-block btn-lg" data-action="redeem-invite">${esc(tr('invite_btn'))}</button>
                 <div class="onb-hint">${esc(tr('invite_hint'))}</div>
             </div>`;
         }
 
         return headerHtml + `
         <div class="card onb-card">
-            <div class="onb-card-head" style="margin-bottom:12px;">
-                <span class="sec-icon-btn" style="pointer-events:none;">${deptSvg}</span>
+            <div class="onb-card-head">
+                <span class="onb-card-icon">${deptSvg}</span>
                 <div>
-                    <div class="t-md fw-7">${esc(tr('setup_box_title'))}</div>
-                    <div class="t-xs muted">${esc(tr('setup_box_desc'))}</div>
+                    <div class="onb-card-title">${esc(tr('setup_box_title'))}</div>
+                    <div class="onb-card-desc">${esc(tr('setup_box_desc'))}</div>
                 </div>
             </div>
             <div class="form-group">
-                <span class="form-label">${esc(tr('lbl_fio'))}</span>
+                <label class="form-lbl">${esc(tr('onb_fio_lbl'))}</label>
                 <input id="setupFioInput" class="field-input" value="${esc(defName)}" placeholder="${esc(tr('setup_fio_ph'))}">
             </div>
             <div class="form-group">
-                <span class="form-label">${esc(tr('dept_lbl'))}</span>
+                <label class="form-lbl">${esc(tr('onb_dept_lbl'))}</label>
                 <input id="setupDeptInput" class="field-input" placeholder="${esc(tr('setup_dept_ph'))}">
             </div>
-            <div class="form-group" style="margin-bottom:14px;">
-                <span class="form-label">${esc(tr('onb_mode_lbl'))}</span>
+            <div class="form-group">
+                <label class="form-lbl">${esc(tr('onb_mode_lbl'))}</label>
                 <div class="onb-mode-grid">
                     <button type="button" class="onb-mode-opt ${mode === 'clean' ? 'active' : ''}" data-action="onb-mode" data-val="clean">
-                        <div class="onb-mode-top">
-                            <span class="onb-radio"></span>
-                            <span class="t-sm fw-6">${esc(tr('onb_mode_clean'))}</span>
+                        <span class="onb-radio"></span>
+                        <div class="onb-mode-body">
+                            <div class="onb-mode-title">${esc(tr('onb_mode_clean'))}</div>
+                            <div class="onb-mode-desc">${esc(tr('onb_mode_clean_sub'))}</div>
                         </div>
-                        <div class="t-xs muted">${esc(tr('onb_mode_clean_sub'))}</div>
                     </button>
                     <button type="button" class="onb-mode-opt ${mode === 'demo' ? 'active' : ''}" data-action="onb-mode" data-val="demo">
-                        <div class="onb-mode-top">
-                            <span class="onb-radio"></span>
-                            <span class="t-sm fw-6">${esc(tr('onb_mode_demo'))}</span>
+                        <span class="onb-radio"></span>
+                        <div class="onb-mode-body">
+                            <div class="onb-mode-title">${esc(tr('onb_mode_demo'))}</div>
+                            <div class="onb-mode-desc">${esc(tr('onb_mode_demo_sub'))}</div>
                         </div>
-                        <div class="t-xs muted">${esc(tr('onb_mode_demo_sub'))}</div>
                     </button>
                 </div>
             </div>
-            <button type="button" class="btn btn-primary btn-block" data-action="setup-workspace">${esc(tr('setup_start_btn'))}</button>
+            <button type="button" class="btn btn-primary btn-block btn-lg" data-action="setup-workspace">${esc(tr('setup_start_btn'))}</button>
             ${info.setup_available ? `
                 <button type="button" class="onb-demo-link" data-action="claim-admin">
                     ${esc(tr('claim_admin_btn'))}
