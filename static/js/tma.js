@@ -109,7 +109,9 @@
             dept_settings_btn: 'Параметры кафедры',
             bulk_enter: 'Выбрать',
             bulk_cancel: 'Готово',
-            bulk_select_vis: 'Все в списке',
+            bulk_select_vis: 'Выбрать все',
+            bulk_deselect_vis: 'Снять выбор',
+            bulk_selected_cnt: 'Выбрано',
             bulk_assign_btn: 'Назначить',
             lec_badge: 'Лек + Пр',
             lab_badge: 'Лаб / Пр',
@@ -354,7 +356,9 @@
             dept_settings_btn: 'Кафедра баптаулары',
             bulk_enter: 'Таңдау',
             bulk_cancel: 'Дайын',
-            bulk_select_vis: 'Тізімдегі бәрі',
+            bulk_select_vis: 'Бәрін таңдау',
+            bulk_deselect_vis: 'Таңдауды алу',
+            bulk_selected_cnt: 'Таңдалды',
             bulk_assign_btn: 'Бекіту',
             lec_badge: 'Дәріс + Тәж',
             lab_badge: 'Зерт / Тәж',
@@ -833,13 +837,6 @@
     function renderStreamsView() {
         const list = filteredStreams();
         const canAssign = state.perms.has('assign');
-        const headRight = canAssign ? `
-            <div class="section-actions">
-                ${state.bulkMode
-                    ? `<button class="link-btn" data-action="bulk-select-visible">${esc(tr('bulk_select_vis'))}</button>`
-                    : `<button class="link-btn" data-action="open-stream-form">${esc(tr('add_stream'))}</button>`}
-                <button class="link-btn" data-action="toggle-bulk">${esc(state.bulkMode ? tr('bulk_cancel') : tr('bulk_enter'))}</button>
-            </div>` : '';
 
         const activeTags = [];
         if (state.streamSem) activeTags.push(`${state.streamSem} ${tr('sem')} ×`);
@@ -847,13 +844,41 @@
         const tagsHtml = activeTags.map((t) =>
             `<button type="button" class="filter-pill" data-action="clear-stream-filters">${esc(t)}</button>`
         ).join('');
-        const topStrip = `<div class="section-bar">
-            <div class="section-left">
-                <span class="num">${esc(tr('streams_found'))}: ${list.length}</span>
-                ${tagsHtml}
-            </div>
-            ${headRight}
-        </div>`;
+
+        const checkSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`;
+        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const allVisSelected = list.length > 0 && list.every((s) => state.bulkIds.has(s.id));
+
+        let topStrip = '';
+        if (canAssign && state.bulkMode) {
+            const selCnt = state.bulkIds.size;
+            topStrip = `<div class="section-bar bulk-bar-top">
+                <div class="section-left">
+                    <button type="button" class="sec-pill-btn ${allVisSelected ? 'active' : ''}" data-action="bulk-select-visible">
+                        ${checkSvg}
+                        <span>${esc(allVisSelected ? tr('bulk_deselect_vis') : tr('bulk_select_vis'))}</span>
+                    </button>
+                    <span class="num t-xs muted">${esc(tr('bulk_selected_cnt'))}: <strong class="c-accent">${selCnt}</strong> / ${list.length}</span>
+                </div>
+                <button type="button" class="sec-done-btn" data-action="toggle-bulk">${esc(tr('bulk_cancel'))}</button>
+            </div>`;
+        } else {
+            topStrip = `<div class="section-bar">
+                <div class="section-left">
+                    ${canAssign ? `
+                    <button type="button" class="sec-pill-btn" data-action="toggle-bulk">
+                        ${checkSvg}
+                        <span>${esc(tr('bulk_enter'))}</span>
+                    </button>` : ''}
+                    <span class="num">${esc(tr('streams_found'))}: <strong>${list.length}</strong></span>
+                    ${tagsHtml}
+                </div>
+                ${canAssign ? `
+                <button type="button" class="sec-icon-btn" data-action="open-stream-form" aria-label="${esc(tr('add_stream'))}">
+                    ${plusSvg}
+                </button>` : ''}
+            </div>`;
+        }
 
         if (!list.length) {
             return `${topStrip}<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
@@ -931,10 +956,11 @@
             return true;
         });
 
+        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
         const topBar = `
             <div class="section-bar">
-                <span class="num">${esc(tr('teachers_found'))}: ${list.length}</span>
-                ${canAssign ? `<button class="link-btn" data-action="open-teacher-form">${esc(tr('add_teacher'))}</button>` : ''}
+                <span class="num">${esc(tr('teachers_found'))}: <strong>${list.length}</strong></span>
+                ${canAssign ? `<button type="button" class="sec-icon-btn" data-action="open-teacher-form" aria-label="${esc(tr('add_teacher'))}">${plusSvg}</button>` : ''}
             </div>`;
 
         if (!list.length) return topBar + `<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
@@ -1255,13 +1281,19 @@
 
     function renderAccessPane() {
         if (!state.usersList) { loadUsers(); return `<div class="empty-state">…</div>`; }
+        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const copySvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
         const headBar = `
             <div class="section-bar">
-                <span class="num">${esc(tr('teachers_found'))}: ${state.usersList.length}</span>
-                <div style="display:flex;gap:8px;align-items:center;">
-                    <button class="link-btn" data-action="copy-all-invites">${esc(tr('copy_all_invites'))}</button>
-                    <button class="link-btn" data-action="open-user-form">${esc(tr('add_user'))}</button>
+                <div class="section-left">
+                    <button type="button" class="sec-pill-btn" data-action="copy-all-invites">
+                        ${copySvg}<span>${esc(tr('copy_all_invites'))}</span>
+                    </button>
+                    <span class="num">${esc(tr('teachers_found'))}: <strong>${state.usersList.length}</strong></span>
                 </div>
+                <button type="button" class="sec-icon-btn" data-action="open-user-form" aria-label="${esc(tr('add_user'))}">
+                    ${plusSvg}
+                </button>
             </div>`;
 
         const tgSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>`;

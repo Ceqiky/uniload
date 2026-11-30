@@ -1300,8 +1300,8 @@ html.kb-open .app-scroll {
 .seg-count { opacity: 0.6; font-weight: 500; margin-left: 2px; }
 
 .topbar { padding: calc(6px + var(--safe-top)) 14px 8px; }
-.section-bar { margin-bottom: 6px; min-height: 30px; }
-.section-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.section-bar { margin-bottom: 8px; min-height: 32px; }
+.section-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .filter-pill {
     border: none;
     background: var(--surface-2);
@@ -1315,6 +1315,77 @@ html.kb-open .app-scroll {
 }
 .filter-pill:active {
     background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+/* Laconic Section Action Buttons (Select Left, Plus Icon Right) */
+.sec-pill-btn {
+    border: 0.5px solid var(--sep);
+    background: var(--surface);
+    color: var(--text);
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 999px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.12s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.sec-pill-btn svg {
+    color: var(--accent);
+    flex-shrink: 0;
+}
+.sec-pill-btn.active {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent);
+    border-color: transparent;
+}
+.sec-pill-btn:active {
+    transform: scale(0.95);
+    background: var(--surface-2);
+}
+
+.sec-icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    border: none;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.12s ease, background-color 0.15s ease;
+}
+.sec-icon-btn:active {
+    transform: scale(0.92);
+    background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.sec-done-btn {
+    border: none;
+    background: var(--accent);
+    color: var(--accent-fg);
+    height: 30px;
+    padding: 0 13px;
+    border-radius: 999px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.12s ease, opacity 0.15s ease;
+}
+.sec-done-btn:active {
+    transform: scale(0.95);
+    opacity: 0.88;
 }
 
 /* Apple iOS Inset Grouped Lists (Documents) */
