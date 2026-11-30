@@ -1247,10 +1247,15 @@ html.kb-open .app-scroll {
 .dash-stat-lbl { font-size: var(--fs-xs); color: var(--muted); margin-top: 2px; }
 
 .btn-soft {
-    background: var(--pill-lec-bg);
+    background: var(--surface-2);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--accent);
     min-height: 40px;
     border-radius: 10px;
+    font-weight: 600;
+}
+.btn-soft:active {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .why-line {
@@ -1298,13 +1303,17 @@ html.kb-open .app-scroll {
 .section-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .filter-pill {
     border: none;
-    background: var(--pill-lec-bg);
+    background: var(--surface-2);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--accent);
     border-radius: 999px;
     padding: 3px 9px;
     font-size: var(--fs-xs);
     font-weight: 600;
     cursor: pointer;
+}
+.filter-pill:active {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 /* Apple iOS Inset Grouped Lists (Documents) */
