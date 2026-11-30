@@ -4,3 +4,4 @@ gspread>=6.2.0
 pyTelegramBotAPI>=4.37.0
 gunicorn>=21.2.0
 python-dotenv>=1.0.0
+openpyxl>=3.1.0

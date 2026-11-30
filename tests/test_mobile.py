@@ -558,6 +558,63 @@ class TestTMAAndRBAC(unittest.TestCase):
         self.assertTrue(len(teacher_read_notes) > 0)
         self.assertIn('перенести занятия', teacher_read_notes[0])
 
+    def test_13_excel_csv_import_and_workspace_onboarding(self):
+        import io
+        import openpyxl
+
+        # 1. A new user who found the bot via search sets up their own department workspace
+        new_head_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700555, 'first_name': 'Saken', 'username': 'saken_head'})}
+        setup_res = self.client.post('/api/tma/setup-workspace', headers=new_head_hdr, json={
+            'full_name': 'Сакенов Сакен Сакенович',
+            'dept_name': 'Кафедра искусственного интеллекта',
+            'clean_slate': False,
+        }).get_json()
+        self.assertTrue(setup_res['ok'])
+        self.assertEqual(setup_res['auth_status'], 'ok')
+        self.assertEqual(setup_res['user']['role'], 'admin')
+        self.assertEqual(setup_res['department']['name_ru'], 'Кафедра искусственного интеллекта')
+
+        # 2. Head edits their own profile via /api/tma/profile
+        prof_res = self.client.post('/api/tma/profile', headers=new_head_hdr, json={
+            'full_name': 'Сакенов Сакен Болатович',
+            'position': 'Заведующий кафедрой',
+            'degree': 'PhD',
+            'rate': 1.0,
+            'competencies': 'Deep Learning, NLP',
+        }).get_json()
+        self.assertTrue(prof_res['ok'])
+        self.assertIn('Сакенов', prof_res['user']['full_name'])
+
+        # 3. Test Excel (.xlsx) upload and parsing
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Нагрузка'
+        ws.append(['Семестр', 'Наименование дисциплины', 'Тип занятий', 'Учебный поток / Группа', 'Кол-во студентов', 'Кредиты', 'Преподаватель', 'Ставка', 'Должность'])
+        ws.append(['1 сем', 'Нейронные сети и глубокое обучение', 'Лекция', 'ИИ-24-1', 32, 6, 'Ахметова Алия Сериковна', 1.0, 'Доцент'])
+        ws.append(['2 сем', 'Компьютерное зрение', 'Лекция', 'ИИ-24-2', 28, 5, 'Свободно (не назначено)', '', ''])
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+
+        imp_res = self.client.post(
+            '/api/tma/import-workload',
+            headers=new_head_hdr,
+            data={'file': (buf, 'custom_load.xlsx'), 'replace': '0'},
+            content_type='multipart/form-data',
+        ).get_json()
+        self.assertTrue(imp_res['ok'])
+        summary = imp_res['import_summary']
+        self.assertEqual(summary['streams_imported'], 2)
+        self.assertGreaterEqual(summary['teachers_imported'], 1)
+        self.assertEqual(summary['assignments_imported'], 1)
+
+        # Verify the newly imported teacher has an invite link in /api/tma/users
+        users_res = self.client.get('/api/tma/users', headers=new_head_hdr).get_json()
+        aliya_user = next((u for u in users_res['users'] if 'Ахметова' in (u['full_name'] or '')), None)
+        self.assertIsNotNone(aliya_user)
+        self.assertIn('inv_', aliya_user['invite_link'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -18,13 +18,38 @@
             tg?.setBottomBarColor?.('secondary_bg_color');
         } catch (_) {}
     }
+    function syncSafeArea() {
+        const root = document.documentElement;
+        const sa = tg?.safeAreaInset || {};
+        const csa = tg?.contentSafeAreaInset || {};
+        const topSa = Number(sa.top) || 0;
+        const topCsa = Number(csa.top) || 0;
+        const botSa = Number(sa.bottom) || 0;
+        let totalTop = topSa + topCsa;
+        if (tg?.isFullscreen && totalTop < 88) {
+            totalTop = Math.max(totalTop, 88);
+        }
+        if (totalTop > 0) {
+            root.style.setProperty('--safe-top', `${totalTop}px`);
+        }
+        if (botSa > 0) {
+            root.style.setProperty('--safe-bottom', `${Math.max(14, botSa)}px`);
+        }
+        root.classList.toggle('tg-fullscreen', Boolean(tg?.isFullscreen || totalTop >= 54));
+    }
+
     if (tg) {
         tg.ready();
         tg.expand();
         tg.disableVerticalSwipes?.();
         tg.onEvent?.('themeChanged', syncTheme);
+        tg.onEvent?.('safeAreaChanged', syncSafeArea);
+        tg.onEvent?.('contentSafeAreaChanged', syncSafeArea);
+        tg.onEvent?.('fullscreenChanged', syncSafeArea);
+        tg.onEvent?.('viewportChanged', syncSafeArea);
     }
     syncTheme();
+    syncSafeArea();
 
     const haptic = {
         tap: (s = 'light') => { try { tg?.HapticFeedback?.impactOccurred(s); } catch (_) {} },
@@ -257,6 +282,27 @@
             err_over: 'Сумма долей больше кредитов потока',
             err_last_admin: 'Нельзя снять права с единственного заведующего',
             err_generic: 'Проверьте заполнение полей',
+            import_row_lbl: 'Импорт нагрузки (Excel / CSV)',
+            import_row_btn: 'Загрузить файл',
+            import_title: 'Импорт нагрузки из Excel / CSV',
+            import_desc: 'Загрузите файл .xlsx или .csv со списком дисциплин, групп, кредитов и преподавателей. Система автоматически создаст потоки, карточки ППС и персональные ссылки для входа.',
+            import_pick_file: 'Выбрать файл (.xlsx, .csv)',
+            import_replace_lbl: 'Очистить старую нагрузку перед импортом',
+            import_template_btn: 'Скачать шаблон Excel (CSV)',
+            import_paste_lbl: 'Или вставьте строки из Excel / Таблиц:',
+            import_paste_ph: 'Семестр | Дисциплина | Группа | Кредиты | Преподаватель',
+            import_run_btn: 'Распознать и загрузить',
+            import_done: 'Импортировано',
+            reset_empty_btn: 'Очистить базу (начать с нуля)',
+            reset_demo_btn: 'Загрузить демо-кафедру',
+            setup_box_title: 'Нашли бота в поиске? Настройте под свою кафедру',
+            setup_box_desc: 'Создайте рабочее пространство заведующего кафедрой, загрузите свой Excel с нагрузкой и разошлите приглашения преподавателям.',
+            setup_dept_ph: 'Название кафедры (напр. Вычислительная техника)',
+            setup_fio_ph: 'Ваше ФИО (Заведующий кафедрой)',
+            setup_clean_lbl: 'Начать с чистой базы (для загрузки своего Excel)',
+            setup_start_btn: 'Создать кафедру и войти как Заведующий',
+            copy_all_invites: 'Скопировать все ссылки',
+            all_invites_copied: 'Ссылки всех преподавателей скопированы',
         },
         kk: {
             role_admin: 'Меңгеруші',
@@ -481,6 +527,27 @@
             err_over: 'Үлестер қосындысы ағын кредитінен асып кетті',
             err_last_admin: 'Жалғыз меңгерушінің құқығын алуға болмайды',
             err_generic: 'Өрістерді тексеріңіз',
+            import_row_lbl: 'Жүктемені импорттау (Excel / CSV)',
+            import_row_btn: 'Файл жүктеу',
+            import_title: 'Excel / CSV арқылы жүктемені импорттау',
+            import_desc: 'Пәндер, топтар, кредиттер мен оқытушылар тізімі бар .xlsx немесе .csv файлын жүктеңіз. Жүйе ағындарды, ОПҚ карточкаларын және шақыру сілтемелерін автоматты түрде жасайды.',
+            import_pick_file: 'Файлды таңдау (.xlsx, .csv)',
+            import_replace_lbl: 'Импорт алдында ескі жүктемені тазалау',
+            import_template_btn: 'Excel үлгісін жүктеп алу (CSV)',
+            import_paste_lbl: 'Немесе Excel-ден жолдарды көшіріп қойыңыз:',
+            import_paste_ph: 'Семестр | Пән | Топ | Кредит | Оқытушы',
+            import_run_btn: 'Тану және жүктеу',
+            import_done: 'Импортталды',
+            reset_empty_btn: 'Базаны тазалау (нөлден бастау)',
+            reset_demo_btn: 'Демо-кафедраны жүктеу',
+            setup_box_title: 'Ботты іздеу арқылы таптыңыз ба? Өз кафедраңызға баптаңыз',
+            setup_box_desc: 'Кафедра меңгерушісінің жұмыс орнын ашып, Excel жүктемесін енгізіңіз және оқытушыларға шақыру жіберіңіз.',
+            setup_dept_ph: 'Кафедра атауы (мыс. Есептеу техникасы)',
+            setup_fio_ph: 'Аты-жөніңіз (Кафедра меңгерушісі)',
+            setup_clean_lbl: 'Таза базадан бастау (өз Excel файлын жүктеу үшін)',
+            setup_start_btn: 'Кафедра ашу және Меңгеруші ретінде кіру',
+            copy_all_invites: 'Барлық сілтемелерді көшіру',
+            all_invites_copied: 'Барлық оқытушылардың сілтемелері көшірілді',
         },
     };
 
@@ -624,7 +691,10 @@
             <div class="profile-top">
                 ${getMyAvatarHtml('avatar-lg')}
                 <div class="profile-meta">
-                    <div class="profile-name">${esc(rawName)}</div>
+                    <div class="row-between">
+                        <div class="profile-name">${esc(rawName)}</div>
+                        <button type="button" class="link-btn t-xs" data-action="open-my-profile-edit">${esc(tr('edit_btn'))}</button>
+                    </div>
                     <div class="profile-sub">
                         <span class="pill pill-lec">${esc(roleName(state.user.role, true))}</span>
                         ${uname ? `<span>@${esc(uname)}</span>` : ''}
@@ -644,6 +714,10 @@
                 <div class="setting-row" style="cursor:pointer;" data-action="open-dept-sheet">
                     <span class="muted">${esc(tr('dept_lbl'))}</span>
                     <span class="c-accent fw-6 num">${esc(d.academic_year || '2022-2023')} · ${fmt(d.norm_credits || 65)} ${esc(tr('cr'))} ›</span>
+                </div>
+                <div class="setting-row" style="cursor:pointer;" data-action="open-import-sheet">
+                    <span class="muted">${esc(tr('import_row_lbl'))}</span>
+                    <span class="c-accent fw-6">${esc(tr('import_row_btn'))} ›</span>
                 </div>` : ''}
             </div>
         </div>`;
@@ -657,6 +731,7 @@
             && (state.tab === 'streams' || state.tab === 'teachers');
         if (topbar) topbar.style.display = showToolbar ? 'block' : 'none';
         if (toolbar) toolbar.style.display = showToolbar ? 'block' : 'none';
+        document.documentElement.style.setProperty('--screen-top-pad', showToolbar ? '0px' : 'var(--safe-top)');
         if (!showToolbar) return;
 
         const input = document.getElementById('searchInput');
@@ -1062,12 +1137,23 @@
     function renderReportsPane() {
         const gsheetsUrl = `/api/tma/export/gsheets?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
         const staffOnly = state.teachers.filter((t) => !t.is_vacancy);
+        const isAdmin = state.user?.role === 'admin';
         const docSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
         const tblSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>`;
+        const upSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
 
         return `
         <div class="ios-group-head">${esc(tr('docs_summary_title'))}</div>
         <div class="ios-group">
+            ${isAdmin ? `
+            <button type="button" class="ios-row" data-action="open-import-sheet">
+                ${upSvg}
+                <div class="ios-row-body">
+                    <div class="ios-row-title">${esc(tr('import_title'))}</div>
+                    <div class="ios-row-sub">.xlsx, .csv · авто-создание ППС и потоков</div>
+                </div>
+                <span class="ios-chev">›</span>
+            </button>` : ''}
             <button type="button" class="ios-row" data-action="preview-form3">
                 ${docSvg}
                 <div class="ios-row-body">
@@ -1172,7 +1258,10 @@
         const headBar = `
             <div class="section-bar">
                 <span class="num">${esc(tr('teachers_found'))}: ${state.usersList.length}</span>
-                <button class="link-btn" data-action="open-user-form">${esc(tr('add_user'))}</button>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <button class="link-btn" data-action="copy-all-invites">${esc(tr('copy_all_invites'))}</button>
+                    <button class="link-btn" data-action="open-user-form">${esc(tr('add_user'))}</button>
+                </div>
             </div>`;
 
         const tgSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>`;
@@ -1299,8 +1388,9 @@
 
     function renderUnlinkedScreen() {
         const info = state.unlinkedInfo || {};
+        const defName = (info.first_name || info.username || '').trim();
         return `
-        <div class="card" style="padding:16px;">
+        <div class="card" style="padding:16px;margin-bottom:12px;">
             <div class="t-lg" style="margin-bottom:6px;">${esc(tr('unlinked_title'))}</div>
             <p class="t-sm muted" style="margin-bottom:12px;">${esc(tr('unlinked_desc'))}</p>
             <input id="inviteCodeInput" class="field-input" placeholder="${esc(tr('invite_ph'))}" style="margin-bottom:10px;">
@@ -1309,6 +1399,21 @@
                 <button class="btn btn-ok btn-block" style="margin-top:10px;" data-action="claim-admin">
                     ${esc(tr('claim_admin_btn'))}
                 </button>` : ''}
+        </div>
+        <div class="card" style="padding:16px;">
+            <div class="t-md fw-7" style="margin-bottom:4px;">🚀 ${esc(tr('setup_box_title'))}</div>
+            <p class="t-xs muted" style="margin-bottom:12px;">${esc(tr('setup_box_desc'))}</p>
+            <div class="form-group">
+                <input id="setupFioInput" class="field-input" value="${esc(defName)}" placeholder="${esc(tr('setup_fio_ph'))}">
+            </div>
+            <div class="form-group">
+                <input id="setupDeptInput" class="field-input" placeholder="${esc(tr('setup_dept_ph'))}">
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer;" class="t-xs">
+                <input type="checkbox" id="setupCleanCheck" style="width:16px;height:16px;">
+                <span>${esc(tr('setup_clean_lbl'))}</span>
+            </label>
+            <button class="btn btn-soft btn-block" data-action="setup-workspace">${esc(tr('setup_start_btn'))}</button>
         </div>`;
     }
 
@@ -2056,6 +2161,48 @@
             return;
         }
 
+        if (ctx.type === 'user-profile-form') {
+            const fn = ctx.full_name || '';
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:10px;">${esc(tr('my_profile_edit_title'))}</div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('lbl_fio'))}</label>
+                    <input id="upFullName" class="field-input" value="${esc(fn)}" placeholder="${esc(tr('ph_fio'))}">
+                </div>
+                <button class="btn btn-primary btn-block" data-action="save-user-profile">${esc(tr('save_btn'))}</button>`;
+            return;
+        }
+
+        if (ctx.type === 'import-sheet') {
+            const tplUrl = `/api/tma/export/template-csv?dl_token=${encodeURIComponent(state.dlToken)}`;
+            sheetBody.innerHTML = `
+                <div class="t-lg" style="margin-bottom:6px;">📥 ${esc(tr('import_title'))}</div>
+                <p class="t-xs muted" style="margin-bottom:12px;">${esc(tr('import_desc'))}</p>
+                <input type="file" id="importFileInput" accept=".xlsx,.csv,.tsv" style="display:none;">
+                <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer;" class="t-xs">
+                    <input type="checkbox" id="importReplaceCheck" style="width:16px;height:16px;">
+                    <span>${esc(tr('import_replace_lbl'))}</span>
+                </label>
+                <button type="button" class="btn btn-primary btn-block" style="margin-bottom:8px;" data-action="trigger-import-file">
+                    📄 ${esc(tr('import_pick_file'))}
+                </button>
+                <button type="button" class="btn btn-ghost btn-block" style="margin-bottom:14px;" data-action="ext-download" data-url="${esc(tplUrl)}" data-fn="uniload_import_template.csv">
+                    ⬇️ ${esc(tr('import_template_btn'))}
+                </button>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('import_paste_lbl'))}</label>
+                    <textarea id="importPasteText" rows="4" class="field-input" placeholder="${esc(tr('import_paste_ph'))}"></textarea>
+                </div>
+                <button type="button" class="btn btn-soft btn-block" style="margin-bottom:14px;" data-action="submit-import-paste">
+                    ${esc(tr('import_run_btn'))}
+                </button>
+                <div style="border-top:0.5px solid var(--sep);padding-top:12px;display:flex;gap:8px;">
+                    <button type="button" class="btn btn-ghost btn-sm" style="flex:1;" data-action="reset-workspace" data-mode="demo">${esc(tr('reset_demo_btn'))}</button>
+                    <button type="button" class="btn btn-danger btn-sm" style="flex:1;" data-action="reset-workspace" data-mode="empty">${esc(tr('reset_empty_btn'))}</button>
+                </div>`;
+            return;
+        }
+
         if (ctx.type === 'bulk') {
             const selected = state.streams.filter((s) => state.bulkIds.has(s.id));
             const sumCr = selected.reduce((a, s) => a + s.credits, 0);
@@ -2380,25 +2527,110 @@
                 });
             } else if (act === 'open-my-profile-edit') {
                 haptic.tap();
-                const t = state.home?.teacher;
-                if (!t) return;
-                openSheet({
-                    type: 'teacher-form',
-                    hire: false,
-                    isSelf: true,
-                    confirmDel: false,
-                    form: {
-                        id: t.id,
-                        full_name: t.full_name,
-                        position_ru: t.position_ru || t.position,
-                        degree_ru: t.degree_ru || t.degree,
-                        rate: t.rate,
-                        target: t.target,
-                        competencies: t.competencies || '',
-                        is_vacancy: false,
-                        role: 'teacher',
-                    },
+                const myTid = state.user?.teacher_id;
+                const t = state.home?.teacher || (myTid ? state.teachers.find((x) => x.id === Number(myTid)) : null);
+                if (t) {
+                    const isSelfMode = state.user?.role !== 'admin';
+                    openSheet({
+                        type: 'teacher-form',
+                        hire: false,
+                        isSelf: isSelfMode,
+                        confirmDel: false,
+                        form: {
+                            id: t.id,
+                            full_name: t.full_name,
+                            position_ru: t.position_ru || t.position,
+                            degree_ru: t.degree_ru || t.degree,
+                            rate: t.rate,
+                            target: t.target,
+                            competencies: t.competencies || '',
+                            is_vacancy: false,
+                            role: state.user?.role || 'teacher',
+                        },
+                    });
+                } else {
+                    openSheet({
+                        type: 'user-profile-form',
+                        full_name: state.user?.full_name || '',
+                    });
+                }
+            } else if (act === 'save-user-profile') {
+                haptic.tap('medium');
+                const fn = document.getElementById('upFullName')?.value || '';
+                const d = await api('/api/tma/profile', { method: 'POST', body: { full_name: fn } });
+                haptic.ok();
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('profile_saved'));
+            } else if (act === 'open-import-sheet') {
+                haptic.tap();
+                openSheet({ type: 'import-sheet' });
+            } else if (act === 'trigger-import-file') {
+                haptic.tap();
+                const fileInput = document.getElementById('importFileInput');
+                if (fileInput) {
+                    fileInput.onchange = async () => {
+                        const file = fileInput.files?.[0];
+                        if (!file) return;
+                        const replace = Boolean(document.getElementById('importReplaceCheck')?.checked);
+                        const fd = new FormData();
+                        fd.append('file', file);
+                        fd.append('replace', replace ? '1' : '0');
+                        try {
+                            const headers = {};
+                            if (INIT_DATA) headers['X-Telegram-Init-Data'] = INIT_DATA;
+                            if (START_PARAM) headers['X-Telegram-Start-Param'] = START_PARAM;
+                            const resp = await fetch(`/api/tma/import-workload?lang=${state.lang}`, {
+                                method: 'POST',
+                                headers,
+                                body: fd,
+                            });
+                            const d = await resp.json();
+                            if (!resp.ok || !d.ok) {
+                                haptic.err();
+                                showToast(tr('err_generic'));
+                                return;
+                            }
+                            haptic.ok();
+                            state.usersList = null;
+                            closeSheet();
+                            applyBootstrap(d);
+                            const sum = d.import_summary || {};
+                            showToast(`${tr('import_done')}: ${sum.streams_imported || 0} / ${sum.teachers_imported || 0}`);
+                        } catch (_) {
+                            haptic.err();
+                            showToast(tr('err_generic'));
+                        }
+                    };
+                    fileInput.click();
+                }
+            } else if (act === 'submit-import-paste') {
+                haptic.tap('medium');
+                const text = document.getElementById('importPasteText')?.value || '';
+                const replace = Boolean(document.getElementById('importReplaceCheck')?.checked);
+                if (!text.trim()) {
+                    showToast(tr('err_generic'));
+                    return;
+                }
+                const d = await api('/api/tma/import-workload', {
+                    method: 'POST',
+                    body: { csv_text: text, replace, filename: 'paste.csv' },
                 });
+                haptic.ok();
+                state.usersList = null;
+                closeSheet();
+                applyBootstrap(d);
+                const sum = d.import_summary || {};
+                showToast(`${tr('import_done')}: ${sum.streams_imported || 0} / ${sum.teachers_imported || 0}`);
+            } else if (act === 'reset-workspace') {
+                haptic.tap('medium');
+                const mode = actEl.dataset.mode || 'empty';
+                const d = await api('/api/tma/reset-workspace', { method: 'POST', body: { mode } });
+                haptic.ok();
+                state.usersList = null;
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('saved'));
             } else if (act === 'tf-vac-toggle') {
                 haptic.select();
                 const f = state.sheetCtx.form;
@@ -2849,6 +3081,19 @@
                 haptic.ok();
                 await navigator.clipboard?.writeText(actEl.dataset.link);
                 showToast(tr('copied'));
+            } else if (act === 'copy-all-invites') {
+                haptic.ok();
+                const list = (state.usersList || []).filter((u) => !u.linked && u.invite_link);
+                const text = list.map((u) => {
+                    const nm = (u.teacher_short_name || u.full_name || '').replace(/\s*\(.*?\)\s*/g, '');
+                    return `${nm}: ${u.invite_link}`;
+                }).join('\n');
+                if (text) {
+                    await navigator.clipboard?.writeText(text);
+                    showToast(tr('all_invites_copied'));
+                } else {
+                    showToast(tr('copied'));
+                }
             } else if (act === 'share-invite') {
                 haptic.tap();
                 const text = `Ссылка входа в UniLoad (${actEl.dataset.name}):`;
@@ -2887,6 +3132,19 @@
                 const d = await api('/api/tma/claim-admin', { method: 'POST' });
                 haptic.ok();
                 applyBootstrap(d);
+            } else if (act === 'setup-workspace') {
+                const fullName = document.getElementById('setupFioInput')?.value || '';
+                const deptName = document.getElementById('setupDeptInput')?.value || '';
+                const cleanSlate = Boolean(document.getElementById('setupCleanCheck')?.checked);
+                const d = await api('/api/tma/setup-workspace', {
+                    method: 'POST',
+                    body: { full_name: fullName, dept_name: deptName, clean_slate: cleanSlate },
+                });
+                haptic.ok();
+                applyBootstrap(d);
+                if (cleanSlate) {
+                    openSheet({ type: 'import-sheet' });
+                }
             } else if (act === 'dev-pick') {
                 haptic.tap();
                 const d = await api('/api/tma/dev-login', { method: 'POST', body: { user_id: Number(actEl.dataset.id) } });

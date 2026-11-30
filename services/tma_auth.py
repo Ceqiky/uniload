@@ -173,6 +173,78 @@ def claim_first_admin():
         conn.close()
 
 
+def create_workspace_admin(full_name=None, dept_name_ru=None, academic_year=None, norm_credits=None):
+    """Allows a user who discovered the bot via search to set up and configure it as an admin/head of department."""
+    init = parse_init_data(request.headers.get('X-Telegram-Init-Data', ''))
+    if not init:
+        return None
+    tg_user = init['user']
+    tg_id = int(tg_user['id'])
+    tg_uname = tg_user.get('username') or ''
+    default_name = f"{tg_user.get('first_name', '')} {tg_user.get('last_name', '')}".strip() or tg_uname or 'Заведующий кафедрой'
+    clean_name = (full_name or '').strip() or default_name
+
+    conn = get_db()
+    try:
+        existing = _user_row(conn, 'u.telegram_id = ?', (tg_id,))
+        if existing:
+            conn.execute("UPDATE users SET role = 'admin', full_name = ? WHERE id = ?", (clean_name, existing['id']))
+            uid = existing['id']
+            tid = existing.get('teacher_id')
+        else:
+            # If no admin is linked yet, bind to the default admin record if available
+            unlinked_admin = conn.execute(
+                "SELECT id, teacher_id FROM users WHERE role = 'admin' AND (telegram_id IS NULL OR telegram_id < 100000) ORDER BY id LIMIT 1"
+            ).fetchone()
+            if unlinked_admin and not admin_linked(conn):
+                uid = unlinked_admin['id']
+                tid = unlinked_admin['teacher_id']
+                conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (clean_name, uid))
+                _link(conn, uid, tg_id, tg_uname)
+            else:
+                # Create a dedicated teacher profile card for this head of department
+                from services.workload_ops import _make_short_name, _unique_code
+                short_name = _make_short_name(clean_name)
+                code = _unique_code(conn, '', clean_name, False)
+                cur_t = conn.execute(
+                    """INSERT INTO teachers
+                       (code, full_name, short_name, position, position_ru, position_kk,
+                        degree, degree_ru, degree_kk, rate, target_credits_sem1, target_credits_sem2, target_credits_year, is_vacancy)
+                       VALUES (?, ?, ?, 'Заведующий кафедрой', 'Заведующий кафедрой', 'Кафедра меңгерушісі',
+                               'PhD', 'PhD', 'PhD', 1.0, 32.5, 32.5, 65.0, 0)""",
+                    (code, clean_name, short_name),
+                )
+                tid = cur_t.lastrowid
+                cur_u = conn.execute(
+                    "INSERT INTO users (full_name, role, teacher_id, telegram_id, username, invite_code) VALUES (?, 'admin', ?, ?, ?, ?)",
+                    (short_name, tid, tg_id, tg_uname, new_invite_code()),
+                )
+                uid = cur_u.lastrowid
+
+        if tid:
+            from services.workload_ops import _make_short_name
+            sn = _make_short_name(clean_name)
+            conn.execute("UPDATE teachers SET full_name = ?, short_name = ? WHERE id = ?", (clean_name, sn, tid))
+
+        if dept_name_ru or academic_year or norm_credits:
+            cur_dept = conn.execute("SELECT id, name_ru, name_kk, academic_year, norm_credits FROM departments ORDER BY id LIMIT 1").fetchone()
+            if cur_dept:
+                d_ru = (dept_name_ru or '').strip() or cur_dept['name_ru']
+                d_kk = (dept_name_ru or '').strip() or cur_dept['name_kk']
+                yr = (academic_year or '').strip() or cur_dept['academic_year']
+                norm = float(norm_credits) if norm_credits else float(cur_dept['norm_credits'] or 65.0)
+                conn.execute(
+                    "UPDATE departments SET name = ?, name_ru = ?, name_kk = ?, head_name = ?, academic_year = ?, norm_credits = ? WHERE id = ?",
+                    (d_ru, d_ru, d_kk, clean_name, yr, norm, cur_dept['id']),
+                )
+        conn.commit()
+        user = _user_row(conn, 'u.id = ?', (uid,))
+        user['auth_source'] = 'telegram'
+        return user
+    finally:
+        conn.close()
+
+
 def redeem_invite_code(code):
     """Allows an unlinked Telegram user to paste their personal invite code manually as well."""
     init = parse_init_data(request.headers.get('X-Telegram-Init-Data', ''))

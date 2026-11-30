@@ -20,9 +20,15 @@ from services.report_service import generate_form3_csv, get_form_3_data
 from services.tma_auth import (
     authenticate,
     claim_first_admin,
+    create_workspace_admin,
     make_download_token,
     permissions_for,
     redeem_invite_code,
+)
+from services.import_service import (
+    generate_import_template_csv,
+    parse_and_import_workload,
+    reset_department_workspace,
 )
 from services.user_service import (
     count_admins,
@@ -184,6 +190,127 @@ def api_redeem_invite():
         f"✅ <b>Приглашение активировано</b>\nПрофиль <b>{_esc(user.get('full_name'))}</b> подключён к UniLoad.",
     )
     return jsonify(_build_bootstrap(get_current_lang()))
+
+
+@tma_bp.route('/setup-workspace', methods=['POST'])
+def api_setup_workspace():
+    data = request.get_json(silent=True) or {}
+    user = create_workspace_admin(
+        full_name=data.get('full_name'),
+        dept_name_ru=data.get('dept_name'),
+        academic_year=data.get('academic_year'),
+        norm_credits=data.get('norm_credits'),
+    )
+    if not user:
+        return jsonify({'ok': False, 'error': 'setup_failed'}), 400
+    g.auth_status, g.auth_payload = 'ok', user
+    if data.get('clean_slate'):
+        reset_department_workspace(mode='empty', caller_user=user)
+    notify_action(
+        user,
+        f"🚀 <b>Кафедра настроена в UniLoad</b>\n"
+        f"👤 Заведующий: <b>{_esc(user.get('full_name'))}</b>\n"
+        f"Вы можете загрузить Excel/CSV с нагрузкой и отправить персональные ссылки преподавателям.",
+        include_admins=False,
+    )
+    return jsonify(_build_bootstrap(get_current_lang()))
+
+
+@tma_bp.route('/profile', methods=['POST'])
+@require_perm()
+def api_update_my_profile():
+    user = g.auth_payload
+    data = request.get_json(silent=True) or {}
+    tid = user.get('teacher_id')
+    full_name = (data.get('full_name') or '').strip()
+
+    if tid:
+        saved_id, diffs, _ = save_teacher(data, _actor(user), teacher_id=tid, is_self=(user.get('role') != 'admin'))
+        if full_name:
+            from services.workload_ops import _make_short_name
+            conn = get_db()
+            conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (_make_short_name(full_name), user['id']))
+            conn.commit()
+            conn.close()
+        if diffs:
+            diff_lines = '\n'.join(format_teacher_diff_lines(diffs))
+            t_name = describe_teacher(saved_id)
+            notify_action(
+                user,
+                f"👤 <b>Обновлён личный профиль</b>: {t_name}\n"
+                f"📋 <b>Изменения:</b>\n{diff_lines}",
+                target_teacher_ids=[saved_id],
+            )
+    elif full_name:
+        conn = get_db()
+        old_name = user.get('full_name') or ''
+        conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (full_name[:120], user['id']))
+        conn.commit()
+        conn.close()
+        if old_name != full_name:
+            notify_action(
+                user,
+                f"👤 <b>Обновлён профиль</b>: <b>{_esc(old_name)}</b> → <b>{_esc(full_name)}</b>",
+            )
+
+    _, g.auth_payload = authenticate()
+    return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/import-workload', methods=['POST'])
+@require_perm('assign')
+def api_import_workload():
+    replace_existing = False
+    file_bytes = None
+    filename = ''
+
+    if request.files and 'file' in request.files:
+        f = request.files['file']
+        filename = f.filename or 'upload.xlsx'
+        file_bytes = f.read()
+        replace_existing = request.form.get('replace') in ('1', 'true', 'True')
+    else:
+        data = request.get_json(silent=True) or {}
+        csv_text = data.get('csv_text') or ''
+        filename = data.get('filename') or 'paste.csv'
+        file_bytes = csv_text.encode('utf-8')
+        replace_existing = bool(data.get('replace'))
+
+    summary = parse_and_import_workload(file_bytes, filename=filename, replace_existing=replace_existing)
+    notify_action(
+        g.auth_payload,
+        f"📥 <b>Импортирована таблица нагрузки</b> ({_esc(filename)})\n"
+        f"• Добавлено потоков: <b>{summary['streams_imported']}</b> ({summary['total_credits']} кред)\n"
+        f"• Новых преподавателей: <b>{summary['teachers_imported']}</b>\n"
+        f"• Назначений: <b>{summary['assignments_imported']}</b>\n"
+        f"👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, 'import_summary': summary, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/reset-workspace', methods=['POST'])
+@require_perm('assign')
+def api_reset_workspace():
+    data = request.get_json(silent=True) or {}
+    mode = data.get('mode', 'empty')
+    reset_department_workspace(mode=mode, caller_user=g.auth_payload)
+    _, g.auth_payload = authenticate()
+    lbl = 'Чистая кафедра (пустая база)' if mode == 'empty' else 'Демо-нагрузка кафедры'
+    notify_action(
+        g.auth_payload,
+        f"🔄 <b>База нагрузки сброшена</b>: {lbl}\n👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/export/template-csv')
+def api_export_template_csv():
+    csv_data = '\ufeff' + generate_import_template_csv()
+    return Response(
+        csv_data,
+        mimetype='text/csv; charset=utf-8',
+        headers={'Content-Disposition': 'attachment; filename=uniload_import_template.csv'},
+    )
 
 
 @tma_bp.route('/dev-login', methods=['POST'])

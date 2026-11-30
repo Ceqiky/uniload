@@ -171,12 +171,29 @@ def _parse_command(raw_text):
     return cmd, arg
 
 
+def _download_telegram_file(file_id):
+    if not config.BOT_TOKEN:
+        return None
+    info = bot_notify.telegram_api_call('getFile', {'file_id': file_id})
+    if not info or not info.get('ok') or not info.get('result', {}).get('file_path'):
+        return None
+    file_path = info['result']['file_path']
+    url = f'https://api.telegram.org/file/bot{config.BOT_TOKEN}/{file_path}'
+    try:
+        import urllib.request
+        with urllib.request.urlopen(url, timeout=10) as resp:
+            return resp.read()
+    except Exception as err:
+        log.warning('Failed to download Telegram file %s: %s', file_id, err)
+        return None
+
+
 def handle_telegram_update(update, base_url=None):
     """Process a single Telegram Bot API update dict."""
     if not isinstance(update, dict):
         return
     msg = update.get('message') or update.get('edited_message')
-    if not msg or not msg.get('text') or not msg.get('chat'):
+    if not msg or not msg.get('chat'):
         return
 
     chat_id = msg['chat']['id']
@@ -187,9 +204,62 @@ def handle_telegram_update(update, base_url=None):
 
     migrate()
     ensure_default_users()
+    user = get_user_by_telegram_id(from_id)
+
+    # Handle direct Excel (.xlsx) or CSV document upload in the bot chat
+    doc = msg.get('document')
+    if doc and doc.get('file_id'):
+        fname = doc.get('file_name') or 'workload.xlsx'
+        if not fname.lower().endswith(('.xlsx', '.csv', '.tsv')):
+            _send_reply(
+                chat_id,
+                "⚠️ Пожалуйста, отправьте файл в формате <b>.xlsx</b> (Excel) или <b>.csv</b>.",
+                base_url=base_url,
+                inline=True,
+            )
+            return
+        if not user or user.get('role') != 'admin':
+            _send_reply(
+                chat_id,
+                "⚠️ Загружать ведомость нагрузки может только <b>Заведующий кафедрой</b>.\n"
+                "Откройте приложение кнопкой ниже и создайте рабочее пространство вашей кафедры.",
+                base_url=base_url,
+                inline=True,
+            )
+            return
+        file_bytes = _download_telegram_file(doc['file_id'])
+        if not file_bytes:
+            _send_reply(chat_id, "⚠️ Не удалось скачать файл из Telegram. Попробуйте загрузить его внутри Mini App.", base_url=base_url)
+            return
+        try:
+            from services.import_service import parse_and_import_workload
+            caption = (msg.get('caption') or '').lower()
+            replace_existing = any(w in caption for w in ('очист', 'замен', ' с нуля', 'clean', 'replace'))
+            summary = parse_and_import_workload(file_bytes, filename=fname, replace_existing=replace_existing)
+            _send_reply(
+                chat_id,
+                f"✅ <b>Файл «{bot_notify._esc(fname)}» успешно распознан и загружен!</b>\n\n"
+                f"• Добавлено потоков: <b>{summary['streams_imported']}</b> ({summary['total_credits']} кред)\n"
+                f"• Создано карточек ППС: <b>{summary['teachers_imported']}</b>\n"
+                f"• Распределено назначений: <b>{summary['assignments_imported']}</b>\n\n"
+                f"Откройте вкладку <b>«Профиль → Доступ»</b> в приложении, чтобы отправить персональные ссылки преподавателям.",
+                base_url=base_url,
+                inline=True,
+            )
+        except Exception as err:
+            log.warning('Bot document import failed: %s', err)
+            _send_reply(
+                chat_id,
+                "⚠️ Не удалось распознать колонки файла. Убедитесь, что в таблице есть столбцы «Наименование дисциплины», «Группа», «Кредиты» или «Преподаватель».",
+                base_url=base_url,
+                inline=True,
+            )
+        return
+
+    if not msg.get('text'):
+        return
 
     cmd, arg = _parse_command(msg['text'])
-    user = get_user_by_telegram_id(from_id)
 
     if cmd == '/start':
         linked_now = False
@@ -215,13 +285,14 @@ def handle_telegram_update(update, base_url=None):
                 f"{prefix}👋 <b>Здравствуйте, {first_name}!</b>\n\n"
                 f"Вы подключены к системе <b>UniLoad</b>.\n"
                 f"Ваша роль: <b>{_role_title(user)}</b>\n\n"
-                f"Откройте Mini App кнопкой ниже или используйте команды /myload, /status, /help."
+                f"Откройте Mini App кнопкой ниже, отправьте сюда Excel (.xlsx/.csv) с вашей нагрузкой или используйте команды /myload, /status, /help."
             )
         else:
             text = (
                 f"👋 <b>Здравствуйте, {first_name}!</b>\n\n"
-                f"Это бот системы распределения нагрузки <b>UniLoad</b>.\n"
-                f"Ваш Telegram пока не привязан к профилю — откройте приложение ниже или запросите персональную ссылку у заведующего кафедрой."
+                f"Это бот системы распределения учебной нагрузки <b>UniLoad</b>.\n\n"
+                f"• <b>Если вы заведующий кафедрой:</b> откройте приложение ниже и нажмите <i>«Создать кафедру и войти как Заведующий»</i>, чтобы загрузить свой Excel с нагрузкой и пригласить преподавателей.\n"
+                f"• <b>Если вы преподаватель:</b> перейдите по персональной ссылке-приглашению от заведующего."
             )
         _send_reply(chat_id, text, base_url=base_url, inline=False, reply_kb=True)
         _send_reply(

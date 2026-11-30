@@ -1,0 +1,521 @@
+"""Universal Excel (.xlsx) and CSV workload parser & importer for UniLoad.
+
+Supports importing custom department workload spreadsheets:
+  - Auto-detects header rows and column semantics (Russian, Kazakh, English)
+  - Parses disciplines, semesters, student groups, credits/hours, lecture/lab types,
+    degree levels, and assigned teachers (with optional rate, position, degree)
+  - Creates or updates teachers, user accounts with personal Telegram invite codes,
+    streams, and allocations.
+  - Also provides template CSV generation and workspace reset (clean slate or demo seed).
+"""
+import csv
+import io
+import re
+
+from database import get_db
+from services.tma_auth import new_invite_code
+from services.workload_ops import (
+    DEGREES_BI,
+    OpError,
+    POSITIONS_BI,
+    _make_short_name,
+    _unique_code,
+    get_department_settings,
+)
+
+
+HEADER_ALIASES = {
+    'discipline': [
+        'наименование дисциплины', 'дисциплина', 'предмет', 'курс',
+        'пәннің атауы', 'пән атауы', 'пән', 'discipline', 'subject', 'course', 'name',
+    ],
+    'groups': [
+        'учебный поток / группа', 'учебный поток', 'группа', 'группы', 'поток', 'шифр группы',
+        'оқу тобы', 'топ', 'топтар', 'group', 'groups', 'stream', 'специальность',
+    ],
+    'semester': [
+        'семестр', 'сем', 'sem', 'semester', 'кезең',
+    ],
+    'credits': [
+        'кредиты', 'кредит', 'кред', 'объем кредитов', 'кредит көлемі', 'ects', 'credits', 'cr',
+    ],
+    'hours': [
+        'академ. часы', 'академические часы', 'часы', 'всего часов', 'объем часов',
+        'сағаттар көлемі', 'сағат', 'hours', 'hr',
+    ],
+    'kind': [
+        'тип занятий', 'вид занятий', 'занятия', 'форма занятий', 'вид нагрузки',
+        'сабақ түрі', 'type', 'kind',
+    ],
+    'level': [
+        'ступень', 'уровень', 'деңгей', 'level', 'degree',
+    ],
+    'students': [
+        'кол-во студентов', 'количество студентов', 'студенты', 'контингент', 'студенттер саны', 'students',
+    ],
+    'teacher': [
+        'преподаватель', 'фио преподавателя', 'фио ппс', 'фио', 'ппс', 'лектор',
+        'оқытушының аты-жөні', 'оқытушы', 'аты-жөні', 'teacher', 'instructor', 'lecturer',
+    ],
+    'rate': [
+        'ставка', 'доля ставки', 'кол-во ставок', 'ставкасы', 'мөлшерлеме', 'rate',
+    ],
+    'position': [
+        'должность', 'лауазымы', 'лауазым', 'position',
+    ],
+    'degree': [
+        'ученая степень', 'учёная степень', 'степень', 'звание', 'ғылыми дәрежесі', 'дәреже',
+    ],
+    'assigned_credits': [
+        'назначено кредитов', 'бекітілген кредит', 'распределено', 'assigned',
+    ],
+}
+
+
+def _norm_header(cell):
+    s = str(cell or '').strip().lower()
+    s = re.sub(r'[\n\r\t]+', ' ', s)
+    s = re.sub(r'\s+', ' ', s)
+    return s
+
+
+def _match_columns(header_row):
+    """Maps canonical field name -> column index from a header row."""
+    mapping = {}
+    normed = [_norm_header(c) for c in header_row]
+
+    # Exact / substring match in priority order
+    for field, aliases in HEADER_ALIASES.items():
+        for idx, col_text in enumerate(normed):
+            if not col_text or idx in mapping.values():
+                continue
+            for alias in aliases:
+                if col_text == alias or (len(alias) >= 4 and alias in col_text):
+                    mapping[field] = idx
+                    break
+            if field in mapping:
+                break
+    return mapping
+
+
+def _extract_rows_from_bytes(file_bytes, filename=''):
+    """Returns list of rows (each row is a list of strings/values) from .xlsx or .csv/.tsv."""
+    fname = (filename or '').lower().strip()
+    is_xlsx = fname.endswith('.xlsx') or (len(file_bytes) > 4 and file_bytes[:2] == b'PK')
+
+    if is_xlsx:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
+        rows = []
+        # Check active or all sheets and pick the sheet with the most data rows
+        best_rows = []
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            sheet_rows = []
+            for r in ws.iter_rows(values_only=True):
+                if any(c is not None and str(c).strip() != '' for c in r):
+                    sheet_rows.append([c if c is not None else '' for c in r])
+            if len(sheet_rows) > len(best_rows):
+                best_rows = sheet_rows
+        rows = best_rows
+        return rows
+
+    # Decode text for CSV / TSV
+    text = None
+    for enc in ('utf-8-sig', 'utf-8', 'cp1251', 'latin1'):
+        try:
+            text = file_bytes.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        raise OpError('import_bad_encoding')
+
+    sample = text[:4096]
+    delimiter = ','
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=',;\t|')
+        delimiter = dialect.delimiter
+    except Exception:
+        if sample.count(';') > sample.count(','):
+            delimiter = ';'
+        elif sample.count('\t') > sample.count(','):
+            delimiter = '\t'
+
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    return [r for r in reader if any(str(c).strip() for c in r)]
+
+
+def _parse_float(val, default=0.0):
+    if val is None or val == '':
+        return default
+    if isinstance(val, (int, float)):
+        return float(val)
+    s = str(val).strip().replace(',', '.')
+    m = re.search(r'[-+]?\d*\.?\d+', s)
+    return float(m.group(0)) if m else default
+
+
+def _parse_semester(val):
+    if not val:
+        return 1
+    s = str(val).strip().lower()
+    if '2' in s or 'ii' in s or 'чет' in s or 'весен' in s or 'көктем' in s:
+        return 2
+    m = re.search(r'(\d+)', s)
+    if m:
+        num = int(m.group(1))
+        return 2 if num % 2 == 0 else 1
+    return 1
+
+
+def _parse_kind(val):
+    if not val:
+        return 1
+    s = str(val).strip().lower()
+    if any(w in s for w in ('лаб', 'практ', 'семин', 'спз', 'зерт', 'lab', 'prac')):
+        return 0
+    return 1
+
+
+def _parse_level(val):
+    if not val:
+        return 0
+    s = str(val).strip().lower()
+    if any(w in s for w in ('маг', 'mag', 'master', 'phd', 'докт')):
+        return 1
+    return 0
+
+
+def _is_unassigned_teacher(name):
+    if not name:
+        return True
+    s = str(name).strip().lower()
+    if s in ('-', '—', 'нет', 'no', 'none', '0', 'null', ''):
+        return True
+    if any(w in s for w in ('свободно', 'не назнач', 'бос', 'тағайындалмаған', 'unassigned', 'вакансия', 'почасов')):
+        return True
+    return False
+
+
+def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
+    """Parses an Excel (.xlsx) or CSV file and imports streams, teachers, and assignments.
+
+    Returns summary dict:
+      {
+        'streams_imported': int,
+        'teachers_imported': int,
+        'assignments_imported': int,
+        'total_credits': float,
+      }
+    """
+    if not file_bytes:
+        raise OpError('import_empty_file')
+
+    raw_rows = _extract_rows_from_bytes(file_bytes, filename)
+    if not raw_rows:
+        raise OpError('import_empty_file')
+
+    # Find best header row within first 15 rows
+    header_idx = 0
+    col_map = {}
+    for idx, row in enumerate(raw_rows[:15]):
+        candidate = _match_columns(row)
+        if len(candidate) > len(col_map) and ('discipline' in candidate or 'teacher' in candidate):
+            col_map = candidate
+            header_idx = idx
+
+    # Fallback positional columns if no recognizable header was found
+    data_rows = raw_rows[header_idx + 1:] if col_map else raw_rows
+    if not col_map:
+        # Assume simple template: Discipline | Groups | Credits | Semester | Teacher
+        sample_len = len(raw_rows[0])
+        if sample_len >= 2:
+            col_map = {'discipline': 0, 'groups': 1}
+            if sample_len >= 3:
+                col_map['credits'] = 2
+            if sample_len >= 4:
+                col_map['semester'] = 3
+            if sample_len >= 5:
+                col_map['teacher'] = 4
+
+    if 'discipline' not in col_map and 'teacher' not in col_map:
+        raise OpError('import_no_columns')
+
+    conn = get_db()
+    norm = get_department_settings('ru')['norm_credits'] or 65.0
+
+    try:
+        if replace_existing:
+            conn.execute("DELETE FROM assignments")
+            conn.execute("DELETE FROM teacher_requests")
+            conn.execute("DELETE FROM load_items")
+            conn.execute("DELETE FROM disciplines")
+            # Keep admin users intact, remove non-admin teacher accounts & old teachers
+            admin_tids = [
+                r['teacher_id'] for r in conn.execute(
+                    "SELECT teacher_id FROM users WHERE role = 'admin' AND teacher_id IS NOT NULL"
+                ).fetchall()
+            ]
+            conn.execute("DELETE FROM users WHERE role != 'admin'")
+            if admin_tids:
+                ph = ','.join('?' for _ in admin_tids)
+                conn.execute(f"DELETE FROM teachers WHERE id NOT IN ({ph}) AND COALESCE(is_vacancy, 0) = 0", admin_tids)
+            else:
+                conn.execute("DELETE FROM teachers WHERE COALESCE(is_vacancy, 0) = 0")
+
+        streams_imported = 0
+        teachers_created = 0
+        assignments_created = 0
+        total_credits = 0.0
+
+        def get_cell(row, key, default=''):
+            idx = col_map.get(key)
+            if idx is None or idx >= len(row):
+                return default
+            val = row[idx]
+            return str(val).strip() if val is not None else default
+
+        for row in data_rows:
+            disc_name = get_cell(row, 'discipline')
+            teacher_raw = get_cell(row, 'teacher')
+
+            # Skip summary/total rows
+            if disc_name and any(w in disc_name.lower() for w in ('итого:', 'итого ', 'всего:', 'барлығы', 'total')):
+                continue
+
+            # Case 1: Teacher-only directory sheet (no discipline column or empty discipline)
+            if not disc_name and teacher_raw and not _is_unassigned_teacher(teacher_raw):
+                _ensure_teacher_and_user(
+                    conn,
+                    teacher_raw,
+                    rate_val=_parse_float(get_cell(row, 'rate'), 1.0),
+                    pos_raw=get_cell(row, 'position'),
+                    deg_raw=get_cell(row, 'degree'),
+                    norm=norm,
+                )
+                teachers_created += 1
+                continue
+
+            if not disc_name:
+                continue
+
+            groups = get_cell(row, 'groups') or 'Поток-1'
+            semester = _parse_semester(get_cell(row, 'semester'))
+            kind = _parse_kind(get_cell(row, 'kind'))
+            level = _parse_level(get_cell(row, 'level'))
+            students = int(_parse_float(get_cell(row, 'students'), 25) or 25)
+
+            credits = _parse_float(get_cell(row, 'credits'), 0.0)
+            hours = _parse_float(get_cell(row, 'hours'), 0.0)
+            if credits <= 0 and hours > 0:
+                credits = round(hours / 30.0, 1)
+            if credits <= 0:
+                credits = 5.0
+            if hours <= 0:
+                hours = round(credits * 30.0, 1)
+
+            # Upsert discipline
+            d_row = conn.execute(
+                "SELECT id FROM disciplines WHERE LOWER(COALESCE(name_ru, name)) = LOWER(?) AND semester = ?",
+                (disc_name, semester),
+            ).fetchone()
+            if d_row:
+                disc_id = d_row['id']
+            else:
+                cur = conn.execute(
+                    """INSERT INTO disciplines (name, name_ru, name_kk, semester, degree_level, credits, hours, has_lecture)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (disc_name, disc_name, disc_name, semester, level, credits, hours, kind),
+                )
+                disc_id = cur.lastrowid
+
+            # Check if identical load_item already exists (e.g. split rows in exported CSV)
+            li_row = conn.execute(
+                """SELECT id, credits FROM load_items
+                   WHERE discipline_id = ? AND LOWER(groups) = LOWER(?) AND has_lecture = ?""",
+                (disc_id, groups, kind),
+            ).fetchone()
+            if li_row:
+                item_id = li_row['id']
+            else:
+                cur = conn.execute(
+                    """INSERT INTO load_items (discipline_id, groups, student_count, has_lecture, degree_level, credits, academic_hours)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (disc_id, groups, students, kind, level, credits, hours),
+                )
+                item_id = cur.lastrowid
+                streams_imported += 1
+                total_credits += credits
+
+            # Assign teacher if present
+            if teacher_raw and not _is_unassigned_teacher(teacher_raw):
+                tid, is_new_t = _ensure_teacher_and_user(
+                    conn,
+                    teacher_raw,
+                    rate_val=_parse_float(get_cell(row, 'rate'), 1.0),
+                    pos_raw=get_cell(row, 'position'),
+                    deg_raw=get_cell(row, 'degree'),
+                    norm=norm,
+                )
+                if is_new_t:
+                    teachers_created += 1
+
+                alloc_cr = _parse_float(get_cell(row, 'assigned_credits'), 0.0)
+                if alloc_cr <= 0 or alloc_cr > credits:
+                    alloc_cr = credits
+
+                existing_a = conn.execute(
+                    "SELECT id FROM assignments WHERE load_item_id = ? AND teacher_id = ?",
+                    (item_id, tid),
+                ).fetchone()
+                if not existing_a:
+                    role_ru = 'Лектор и практик' if kind else 'Преподаватель практики'
+                    role_kk = 'Дәріскер және практик' if kind else 'Практика оқытушысы'
+                    conn.execute(
+                        """INSERT INTO assignments (load_item_id, teacher_id, assigned_credits, assigned_hours, role, role_ru, role_kk, status)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, 'Утверждено')""",
+                        (item_id, tid, alloc_cr, round(alloc_cr * 30.0, 1), role_ru, role_ru, role_kk),
+                    )
+                    assignments_created += 1
+
+        conn.execute(
+            "INSERT INTO audit_logs (action, details) VALUES ('IMPORT', ?)",
+            (f'streams={streams_imported}, teachers={teachers_created}, assigns={assignments_created}',),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        'streams_imported': streams_imported,
+        'teachers_imported': teachers_created,
+        'assignments_imported': assignments_created,
+        'total_credits': round(total_credits, 1),
+    }
+
+
+def _ensure_teacher_and_user(conn, raw_name, rate_val=1.0, pos_raw='', deg_raw='', norm=65.0):
+    """Finds or creates a teacher card and corresponding user account with an invite link."""
+    clean_name = re.sub(r'\s+', ' ', str(raw_name).strip())
+    short_name = _make_short_name(clean_name)
+
+    row = conn.execute(
+        "SELECT id FROM teachers WHERE LOWER(short_name) = LOWER(?) OR LOWER(full_name) = LOWER(?)",
+        (short_name, clean_name),
+    ).fetchone()
+    if row:
+        tid = row['id']
+        is_new = False
+    else:
+        rate = max(0.1, min(2.0, round(float(rate_val or 1.0), 2)))
+        pos_ru, pos_kk = POSITIONS_BI.get(pos_raw, (pos_raw or 'Старший преподаватель', pos_raw or 'Аға оқытушы'))
+        deg_ru, deg_kk = DEGREES_BI.get(deg_raw, (deg_raw or 'Магистр', deg_raw or 'Магистр'))
+        target = round(rate * norm, 1)
+
+        code = _unique_code(conn, '', clean_name, False)
+
+        target_sem1 = round(target / 2.0, 1)
+        target_sem2 = round(target - target_sem1, 1)
+        cur = conn.execute(
+            """INSERT INTO teachers
+               (code, full_name, short_name, position, position_ru, position_kk,
+                degree, degree_ru, degree_kk, rate, target_credits_sem1, target_credits_sem2, target_credits_year, is_vacancy)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+            (code, clean_name, short_name, pos_ru, pos_ru, pos_kk, deg_ru, deg_ru, deg_kk, rate, target_sem1, target_sem2, target),
+        )
+        tid = cur.lastrowid
+        is_new = True
+
+    u_row = conn.execute("SELECT id FROM users WHERE teacher_id = ?", (tid,)).fetchone()
+    if not u_row:
+        conn.execute(
+            "INSERT INTO users (full_name, role, teacher_id, invite_code) VALUES (?, 'teacher', ?, ?)",
+            (short_name, tid, new_invite_code()),
+        )
+    return tid, is_new
+
+
+def generate_import_template_csv():
+    """Returns a clean UTF-8 CSV template that any head of department can fill in Excel."""
+    output = io.StringIO()
+    writer = csv.writer(output, delimiter=',', quoting=csv.QUOTE_MINIMAL)
+    writer.writerow([
+        "Семестр",
+        "Ступень",
+        "Наименование дисциплины",
+        "Тип занятий",
+        "Учебный поток / Группа",
+        "Кол-во студентов",
+        "Кредиты",
+        "Преподаватель",
+        "Ставка",
+        "Должность",
+    ])
+    writer.writerow([
+        "1 сем", "Бакалавриат", "Алгоритмы и структуры данных", "Лекция",
+        "ИС-21, ВТ-21", 50, 5, "Иванов Иван Иванович", 1.0, "Доцент",
+    ])
+    writer.writerow([
+        "1 сем", "Бакалавриат", "Базы данных", "Лекция",
+        "ИС-22", 25, 5, "Петрова Анна Сергеевна", 1.0, "Старший преподаватель",
+    ])
+    writer.writerow([
+        "2 сем", "Бакалавриат", "Машинное обучение", "Лекция",
+        "ИИ-21", 30, 5, "Свободно (не назначено)", "", "",
+    ])
+    return output.getvalue()
+
+
+def reset_department_workspace(mode='empty', caller_user=None):
+    """Resets workspace either to a clean empty department ('empty') or demo dataset ('demo').
+    Preserves the calling admin's user account and Telegram link so they stay logged in.
+    """
+    if mode not in ('empty', 'demo'):
+        raise OpError('bad_request')
+
+    caller_tg = caller_user.get('telegram_id') if caller_user else None
+    caller_name = caller_user.get('full_name') if caller_user else 'Заведующий кафедрой'
+    caller_uname = caller_user.get('username') if caller_user else None
+
+    if mode == 'demo':
+        from seed_data import seed_database
+        from services.user_service import ensure_default_users
+        seed_database()
+        ensure_default_users()
+        if caller_tg:
+            conn = get_db()
+            admin = conn.execute("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").fetchone()
+            if admin:
+                conn.execute(
+                    "UPDATE users SET telegram_id = ?, username = COALESCE(?, username) WHERE id = ?",
+                    (caller_tg, caller_uname, admin['id']),
+                )
+                conn.commit()
+            conn.close()
+        return
+
+    # mode == 'empty': clear curriculum and other teachers, keep caller as admin
+    conn = get_db()
+    try:
+        conn.execute("DELETE FROM assignments")
+        conn.execute("DELETE FROM teacher_requests")
+        conn.execute("DELETE FROM load_items")
+        conn.execute("DELETE FROM disciplines")
+        conn.execute("DELETE FROM users WHERE role != 'admin'")
+
+        # Keep only the calling admin and standard hourly/vacancy pools
+        if caller_user and caller_user.get('id'):
+            conn.execute("DELETE FROM users WHERE id != ?", (caller_user['id'],))
+            admin_tid = caller_user.get('teacher_id')
+            if admin_tid:
+                conn.execute("DELETE FROM teachers WHERE id != ?", (admin_tid,))
+            else:
+                conn.execute("DELETE FROM teachers")
+        else:
+            conn.execute("DELETE FROM teachers")
+
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('RESET_EMPTY', ?)", (caller_name,))
+        conn.commit()
+    finally:
+        conn.close()
