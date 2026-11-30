@@ -690,6 +690,7 @@
         const uname = state.user.username || tgUser?.username || '';
         const isAdmin = state.user.role === 'admin';
         const d = state.department || {};
+        const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
         return `
         <div class="profile-hero">
             <div class="profile-top">
@@ -697,7 +698,7 @@
                 <div class="profile-meta">
                     <div class="row-between">
                         <div class="profile-name">${esc(rawName)}</div>
-                        <button type="button" class="link-btn t-xs" data-action="open-my-profile-edit">${esc(tr('edit_btn'))}</button>
+                        <button type="button" class="sec-icon-btn profile-edit-btn" data-action="open-my-profile-edit" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>
                     </div>
                     <div class="profile-sub">
                         <span class="pill pill-lec">${esc(roleName(state.user.role, true))}</span>
@@ -1370,6 +1371,7 @@
                 </div>`;
             }).join('')}` : '';
 
+        const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
         return profileHero + `
         <div class="hero-card num">
             <div class="row-between">
@@ -1389,7 +1391,7 @@
         <div class="card" style="margin-bottom:12px;">
             <div class="row-between" style="margin-bottom:6px;">
                 <span class="t-xs fw-7 muted" style="text-transform:uppercase;">${esc(tr('my_profile_title'))}</span>
-                <button type="button" class="link-btn" data-action="open-my-profile-edit">${esc(tr('edit_btn'))}</button>
+                <button type="button" class="sec-icon-btn profile-edit-btn" data-action="open-my-profile-edit" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>
             </div>
             <div class="t-md fw-6" style="margin-bottom:2px;">${esc(t.full_name)}</div>
             <div class="t-sm muted" style="margin-bottom:6px;">
@@ -1934,13 +1936,14 @@
         if (ctx.type === 'teacher') {
             const t = ctx.teacher;
             const canEdit = state.perms.has('assign');
+            const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
             sheetBody.innerHTML = `
                 <div class="row-start">
                     <div>
                         <div class="t-lg">${esc(t.full_name)}</div>
                         <div class="t-sm muted" style="margin:2px 0 10px;">${esc(t.position)} · ${esc(t.degree)} · ${t.rate} ${esc(tr('rate_short'))}</div>
                     </div>
-                    ${canEdit ? `<button class="link-btn t-sm" data-action="edit-teacher" data-id="${t.id}">${esc(tr('edit_btn'))}</button>` : ''}
+                    ${canEdit ? `<button type="button" class="sec-icon-btn profile-edit-btn" data-action="edit-teacher" data-id="${t.id}" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>` : ''}
                 </div>
                 ${canEdit && t.is_vacancy && !t.is_pool ? `
                     <button class="btn btn-ok btn-block" style="margin-bottom:10px;" data-action="hire-vacancy" data-id="${t.id}">

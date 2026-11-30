@@ -942,6 +942,11 @@ html.kb-open .app-scroll {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    min-width: 0;
+    flex: 1;
+}
+.profile-edit-btn {
+    flex-shrink: 0;
 }
 .profile-sub {
     font-size: var(--fs-xs);
