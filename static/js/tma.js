@@ -172,9 +172,11 @@
             hub_inbox: 'Заявки',
             hub_reports: 'Документы',
             hub_access: 'Доступ',
-            open_f3_a4: 'Форма №3 (лист А4)',
-            open_f2_a4: 'Форма №2 (лист А4)',
-            exp_gsheets: 'Таблица Google Sheets (CSV)',
+            f2_list_title: 'Индивидуальные планы (Форма №2)',
+            f2_badge: 'План в PDF',
+            open_f3_a4: 'Сводная ведомость кафедры (Форма №3)',
+            open_f2_a4: 'Индивидуальный план (Форма №2)',
+            exp_gsheets: 'Экспорт в Excel / Google Таблицы',
             copy_invite: 'Копировать ссылку',
             copied: 'Ссылка скопирована',
             share_tg: 'Пригласить',
@@ -352,9 +354,11 @@
             hub_inbox: 'Өтініштер',
             hub_reports: 'Құжаттар',
             hub_access: 'Рұқсат',
-            open_f3_a4: '№3 Форма (А4 парағы)',
-            open_f2_a4: '№2 Форма (А4 парағы)',
-            exp_gsheets: 'Google Sheets кестесі (CSV)',
+            f2_list_title: 'Жеке жоспарлар (№2 нысан)',
+            f2_badge: 'PDF жоспар',
+            open_f3_a4: 'Кафедраның жиынтық ведомосі (№3 нысан)',
+            open_f2_a4: 'Жеке жоспар (№2 нысан)',
+            exp_gsheets: 'Excel / Google Кестеге экспорттау',
             copy_invite: 'Сілтемені көшіру',
             copied: 'Сілтеме көшірілді',
             share_tg: 'Шақыру',
@@ -847,6 +851,8 @@
     function renderReportsPane() {
         const gsheetsUrl = `/api/tma/export/gsheets?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
 
+        const staffOnly = state.teachers.filter((t) => !t.is_vacancy);
+
         return `
         <div class="card">
             <div style="display:flex;flex-direction:column;gap:8px;">
@@ -858,14 +864,27 @@
                 </button>
             </div>
         </div>
-        ${state.teachers.map((t) => `
-            <div class="card tap row-between num" data-action="open-teacher" data-id="${t.id}">
-                <div>
-                    <div class="t-md">${esc(t.short_name)}</div>
-                    <div class="t-xs muted">${esc(t.position)} · ${t.rate} ${esc(tr('rate_short'))}</div>
+        <div class="section-bar" style="margin-top:14px;">
+            <span>${esc(tr('f2_list_title'))}</span>
+            <span class="muted num">${staffOnly.length}</span>
+        </div>
+        ${staffOnly.map((t) => {
+            const color = t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)');
+            return `
+            <div class="card tap row-between" data-action="preview-form2" data-id="${t.id}">
+                <div style="min-width:0;flex:1;padding-right:8px;">
+                    <div class="t-md" style="font-weight:600;">${esc(t.short_name)}</div>
+                    <div class="t-xs muted" style="margin-top:2px;">${esc(t.position)} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                    <div class="t-xs num" style="margin-top:3px;color:${color};font-weight:600;">
+                        ${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))} (${t.percent}%)
+                    </div>
                 </div>
-                <span class="c-accent t-sm fw-6">№2 ›</span>
-            </div>`).join('')}`;
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="pill pill-lec num" style="padding:4px 8px;font-size:11px;">PDF</span>
+                    <span class="c-accent fw-6 t-sm">›</span>
+                </div>
+            </div>`;
+        }).join('')}`;
     }
 
     function renderInboxPane() {
