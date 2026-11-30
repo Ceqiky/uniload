@@ -1292,7 +1292,7 @@
                 </button>
             </div>`;
 
-        const tgSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>`;
+        const tgSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>`;
         const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
 
         return headBar + state.usersList.map((u) => {
@@ -1322,8 +1322,8 @@
                     </div>
                     <div class="user-actions">
                         ${!u.linked ? `
-                            <button class="btn-invite" data-action="share-invite" data-link="${esc(u.invite_link)}" data-name="${esc(cleanName)}">
-                                ${tgSvg}<span>${esc(tr('share_tg'))}</span>
+                            <button type="button" class="btn-invite sec-icon-btn" data-action="share-invite" data-link="${esc(u.invite_link)}" data-name="${esc(cleanName)}" aria-label="${esc(tr('share_tg'))}" title="${esc(tr('share_tg'))}">
+                                ${tgSvg}
                             </button>
                         ` : (canDel ? `
                             <button class="btn btn-ghost btn-xs" data-action="unlink-user" data-id="${u.id}">${esc(tr('unlink_btn'))}</button>

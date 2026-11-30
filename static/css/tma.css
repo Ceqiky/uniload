@@ -1098,19 +1098,23 @@ html.kb-open .app-scroll {
     flex-shrink: 0;
 }
 .btn-invite {
-    height: 30px;
-    padding: 0 10px;
-    border-radius: 8px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 10px;
     border: none;
-    background: var(--accent);
-    color: var(--accent-fg);
-    font-size: var(--fs-xs);
-    font-weight: 600;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
     cursor: pointer;
-    white-space: nowrap;
+    flex-shrink: 0;
+    transition: transform 0.12s ease, background-color 0.15s ease;
+}
+.btn-invite:active {
+    transform: scale(0.92);
+    background: color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 /* =====================================================================
