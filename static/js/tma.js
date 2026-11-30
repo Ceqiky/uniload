@@ -271,10 +271,19 @@
             note_status_pending: 'Отправлено',
             note_status_read: 'Ознакомлен(а)',
             unlinked_title: 'Вход по приглашению',
-            unlinked_desc: 'Вставьте персональную ссылку или код от заведующего кафедрой:',
-            invite_ph: 'inv_…',
-            invite_btn: 'Войти',
-            claim_admin_btn: 'Войти как Заведующий',
+            unlinked_desc: 'Вставьте ссылку или код от заведующего:',
+            invite_ph: 'Код или ссылка (t.me/…)',
+            invite_btn: 'Войти в кабинет',
+            invite_hint: 'Персональная ссылка выдается заведующим вашей кафедры',
+            onb_subtitle: 'Распределение учебной нагрузки',
+            onb_role_teacher: 'Преподаватель',
+            onb_role_head: 'Заведующий',
+            onb_mode_lbl: 'Исходные данные',
+            onb_mode_clean: 'Своя таблица Excel',
+            onb_mode_clean_sub: 'Чистая база и загрузка вашего файла .xlsx / .csv',
+            onb_mode_demo: 'Демо-кафедра',
+            onb_mode_demo_sub: 'Готовый пример: 62 дисциплины и 24 преподавателя',
+            claim_admin_btn: 'Открыть демо-кафедру без настройки →',
             dev_title: 'Выбор профиля (браузер)',
             dev_desc: 'В Telegram профиль определяется автоматически.',
             saved: 'Сохранено',
@@ -284,6 +293,7 @@
             err_over: 'Сумма долей больше кредитов потока',
             err_last_admin: 'Нельзя снять права с единственного заведующего',
             err_generic: 'Проверьте заполнение полей',
+            err_invalid_invite: 'Код или ссылка не найдены',
             import_row_lbl: 'Импорт нагрузки',
             import_row_btn: 'Excel / CSV',
             import_title: 'Импорт из Excel / CSV',
@@ -297,12 +307,12 @@
             import_done: 'Импортировано',
             reset_empty_btn: 'Очистить базу',
             reset_demo_btn: 'Демо-данные',
-            setup_box_title: 'Новая кафедра',
-            setup_box_desc: 'Создайте пространство кафедры для распределения нагрузки.',
-            setup_dept_ph: 'Название кафедры',
-            setup_fio_ph: 'Ваше ФИО',
+            setup_box_title: 'Настройка кафедры',
+            setup_box_desc: 'Укажите данные для запуска рабочего пространства.',
+            setup_dept_ph: 'Название кафедры (напр. ВШ-ВТ)',
+            setup_fio_ph: 'Ваше ФИО (напр. Бояров Б.М.)',
             setup_clean_lbl: 'Пустая база (для загрузки своего Excel)',
-            setup_start_btn: 'Создать кафедру',
+            setup_start_btn: 'Запустить кафедру',
             copy_all_invites: 'Все ссылки',
             all_invites_copied: 'Ссылки скопированы',
         },
@@ -518,10 +528,19 @@
             note_status_pending: 'Жіберілді',
             note_status_read: 'Танысты',
             unlinked_title: 'Шақыру бойынша кіру',
-            unlinked_desc: 'Кафедра меңгерушісі берген сілтемені немесе кодты енгізіңіз:',
-            invite_ph: 'inv_…',
-            invite_btn: 'Кіру',
-            claim_admin_btn: 'Меңгеруші ретінде кіру',
+            unlinked_desc: 'Меңгеруші берген сілтемені немесе кодты енгізіңіз:',
+            invite_ph: 'Код немесе сілтеме (t.me/…)',
+            invite_btn: 'Кабинетке кіру',
+            invite_hint: 'Жеке сілтемені кафедра меңгерушісі береді',
+            onb_subtitle: 'Оқу жүктемесін бөлу жүйесі',
+            onb_role_teacher: 'Оқытушы',
+            onb_role_head: 'Меңгеруші',
+            onb_mode_lbl: 'Бастапқы деректер',
+            onb_mode_clean: 'Өз Excel кестем',
+            onb_mode_clean_sub: 'Таза база және .xlsx / .csv файлын жүктеу',
+            onb_mode_demo: 'Демо-кафедра',
+            onb_mode_demo_sub: 'Дайын үлгі: 62 пән және 24 оқытушы',
+            claim_admin_btn: 'Демо-кафедраны баптаусыз ашу →',
             dev_title: 'Профиль таңдау (браузер)',
             dev_desc: 'Telegram ішінде профиль автоматты анықталады.',
             saved: 'Сақталды',
@@ -531,6 +550,7 @@
             err_over: 'Үлестер қосындысы ағын кредитінен асып кетті',
             err_last_admin: 'Жалғыз меңгерушінің құқығын алуға болмайды',
             err_generic: 'Өрістерді тексеріңіз',
+            err_invalid_invite: 'Код немесе сілтеме табылмады',
             import_row_lbl: 'Жүктеме импорты',
             import_row_btn: 'Excel / CSV',
             import_title: 'Excel / CSV импорты',
@@ -544,12 +564,12 @@
             import_done: 'Импортталды',
             reset_empty_btn: 'Базаны тазалау',
             reset_demo_btn: 'Демо-деректер',
-            setup_box_title: 'Жаңа кафедра',
-            setup_box_desc: 'Жүктемені бөлу үшін кафедра кеңістігін ашыңыз.',
-            setup_dept_ph: 'Кафедра атауы',
-            setup_fio_ph: 'Аты-жөніңіз',
+            setup_box_title: 'Кафедраны баптау',
+            setup_box_desc: 'Жұмыс кеңістігін іске қосу үшін деректерді енгізіңіз.',
+            setup_dept_ph: 'Кафедра атауы (мыс. ЕТ ЖМ)',
+            setup_fio_ph: 'Аты-жөніңіз (мыс. Бояров Б.М.)',
             setup_clean_lbl: 'Таза база (өз Excel файлын жүктеу үшін)',
-            setup_start_btn: 'Кафедра ашу',
+            setup_start_btn: 'Кафедраны іске қосу',
             copy_all_invites: 'Барлық сілтеме',
             all_invites_copied: 'Сілтемелер көшірілді',
         },
@@ -565,6 +585,8 @@
         devCanSwitch: false,
         devUsers: [],
         unlinkedInfo: null,
+        onbTab: 'teacher',
+        onbMode: 'clean',
         streams: [],
         teachers: [],
         suggestions: [],
@@ -1418,31 +1440,89 @@
     function renderUnlinkedScreen() {
         const info = state.unlinkedInfo || {};
         const defName = (info.first_name || info.username || '').trim();
-        return `
-        <div class="card" style="padding:16px;margin-bottom:12px;">
-            <div class="t-lg" style="margin-bottom:6px;">${esc(tr('unlinked_title'))}</div>
-            <p class="t-sm muted" style="margin-bottom:12px;">${esc(tr('unlinked_desc'))}</p>
-            <input id="inviteCodeInput" class="field-input" placeholder="${esc(tr('invite_ph'))}" style="margin-bottom:10px;">
-            <button class="btn btn-primary btn-block" data-action="redeem-invite">${esc(tr('invite_btn'))}</button>
-            ${info.setup_available ? `
-                <button class="btn btn-ok btn-block" style="margin-top:10px;" data-action="claim-admin">
-                    ${esc(tr('claim_admin_btn'))}
-                </button>` : ''}
+        const roleTab = state.onbTab || 'teacher';
+        const mode = state.onbMode || 'clean';
+
+        const keySvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`;
+        const deptSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1M14 9h1M9 13h1M14 13h1M10 21v-4h4v4"/></svg>`;
+
+        const headerHtml = `
+        <div class="onb-header">
+            <div>
+                <div class="onb-brand">UniLoad</div>
+                <div class="t-xs muted">${esc(tr('onb_subtitle'))}</div>
+            </div>
+            <div class="seg-lang" role="group" aria-label="Language">
+                <button type="button" data-lang="ru" class="${state.lang === 'ru' ? 'active' : ''}">RU</button>
+                <button type="button" data-lang="kk" class="${state.lang === 'kk' ? 'active' : ''}">KZ</button>
+            </div>
         </div>
-        <div class="card" style="padding:16px;">
-            <div class="t-md fw-7" style="margin-bottom:4px;">🚀 ${esc(tr('setup_box_title'))}</div>
-            <p class="t-xs muted" style="margin-bottom:12px;">${esc(tr('setup_box_desc'))}</p>
+        <div class="segmented" style="margin-bottom:14px;">
+            <button type="button" class="${roleTab === 'teacher' ? 'active' : ''}" data-action="onb-tab" data-val="teacher">
+                ${esc(tr('onb_role_teacher'))}
+            </button>
+            <button type="button" class="${roleTab === 'head' ? 'active' : ''}" data-action="onb-tab" data-val="head">
+                ${esc(tr('onb_role_head'))}
+            </button>
+        </div>`;
+
+        if (roleTab === 'teacher') {
+            return headerHtml + `
+            <div class="card onb-card">
+                <div class="onb-card-head">
+                    <span class="sec-icon-btn" style="pointer-events:none;">${keySvg}</span>
+                    <div>
+                        <div class="t-md fw-7">${esc(tr('unlinked_title'))}</div>
+                        <div class="t-xs muted">${esc(tr('unlinked_desc'))}</div>
+                    </div>
+                </div>
+                <input id="inviteCodeInput" class="field-input" placeholder="${esc(tr('invite_ph'))}" style="margin:12px 0 10px;">
+                <button type="button" class="btn btn-primary btn-block" data-action="redeem-invite">${esc(tr('invite_btn'))}</button>
+                <div class="onb-hint">${esc(tr('invite_hint'))}</div>
+            </div>`;
+        }
+
+        return headerHtml + `
+        <div class="card onb-card">
+            <div class="onb-card-head" style="margin-bottom:12px;">
+                <span class="sec-icon-btn" style="pointer-events:none;">${deptSvg}</span>
+                <div>
+                    <div class="t-md fw-7">${esc(tr('setup_box_title'))}</div>
+                    <div class="t-xs muted">${esc(tr('setup_box_desc'))}</div>
+                </div>
+            </div>
             <div class="form-group">
+                <span class="form-label">${esc(tr('lbl_fio'))}</span>
                 <input id="setupFioInput" class="field-input" value="${esc(defName)}" placeholder="${esc(tr('setup_fio_ph'))}">
             </div>
             <div class="form-group">
+                <span class="form-label">${esc(tr('dept_lbl'))}</span>
                 <input id="setupDeptInput" class="field-input" placeholder="${esc(tr('setup_dept_ph'))}">
             </div>
-            <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer;" class="t-xs">
-                <input type="checkbox" id="setupCleanCheck" style="width:16px;height:16px;">
-                <span>${esc(tr('setup_clean_lbl'))}</span>
-            </label>
-            <button class="btn btn-soft btn-block" data-action="setup-workspace">${esc(tr('setup_start_btn'))}</button>
+            <div class="form-group" style="margin-bottom:14px;">
+                <span class="form-label">${esc(tr('onb_mode_lbl'))}</span>
+                <div class="onb-mode-grid">
+                    <button type="button" class="onb-mode-opt ${mode === 'clean' ? 'active' : ''}" data-action="onb-mode" data-val="clean">
+                        <div class="onb-mode-top">
+                            <span class="onb-radio"></span>
+                            <span class="t-sm fw-6">${esc(tr('onb_mode_clean'))}</span>
+                        </div>
+                        <div class="t-xs muted">${esc(tr('onb_mode_clean_sub'))}</div>
+                    </button>
+                    <button type="button" class="onb-mode-opt ${mode === 'demo' ? 'active' : ''}" data-action="onb-mode" data-val="demo">
+                        <div class="onb-mode-top">
+                            <span class="onb-radio"></span>
+                            <span class="t-sm fw-6">${esc(tr('onb_mode_demo'))}</span>
+                        </div>
+                        <div class="t-xs muted">${esc(tr('onb_mode_demo_sub'))}</div>
+                    </button>
+                </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-block" data-action="setup-workspace">${esc(tr('setup_start_btn'))}</button>
+            ${info.setup_available ? `
+                <button type="button" class="onb-demo-link" data-action="claim-admin">
+                    ${esc(tr('claim_admin_btn'))}
+                </button>` : ''}
         </div>`;
     }
 
@@ -3158,8 +3238,21 @@
                 closeSheet();
                 applyBootstrap(d);
                 showToast(tr('saved'));
+            } else if (act === 'onb-tab') {
+                haptic.select();
+                state.onbTab = actEl.dataset.val;
+                renderMain();
+            } else if (act === 'onb-mode') {
+                haptic.select();
+                state.onbMode = actEl.dataset.val;
+                renderMain();
             } else if (act === 'redeem-invite') {
-                const code = document.getElementById('inviteCodeInput')?.value || '';
+                const code = (document.getElementById('inviteCodeInput')?.value || '').trim();
+                if (!code) {
+                    haptic.err();
+                    showToast(tr('err_invalid_invite'));
+                    return;
+                }
                 const d = await api('/api/tma/redeem-invite', { method: 'POST', body: { code } });
                 haptic.ok();
                 applyBootstrap(d);
@@ -3170,7 +3263,8 @@
             } else if (act === 'setup-workspace') {
                 const fullName = document.getElementById('setupFioInput')?.value || '';
                 const deptName = document.getElementById('setupDeptInput')?.value || '';
-                const cleanSlate = Boolean(document.getElementById('setupCleanCheck')?.checked);
+                const cleanCheck = document.getElementById('setupCleanCheck');
+                const cleanSlate = cleanCheck ? Boolean(cleanCheck.checked) : (state.onbMode === 'clean');
                 const d = await api('/api/tma/setup-workspace', {
                     method: 'POST',
                     body: { full_name: fullName, dept_name: deptName, clean_slate: cleanSlate },
@@ -3193,6 +3287,7 @@
             haptic.err();
             if (err.code === 'over_capacity') showToast(tr('err_over'));
             else if (err.code === 'last_admin') showToast(tr('err_last_admin'));
+            else if (err.code === 'invalid_invite') showToast(tr('err_invalid_invite'));
             else showToast(tr('err_generic'));
         }
     });

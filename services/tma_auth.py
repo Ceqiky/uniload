@@ -246,15 +246,18 @@ def create_workspace_admin(full_name=None, dept_name_ru=None, academic_year=None
 
 
 def redeem_invite_code(code):
-    """Allows an unlinked Telegram user to paste their personal invite code manually as well."""
+    """Allows an unlinked Telegram user to paste their personal invite code or full link manually."""
     init = parse_init_data(request.headers.get('X-Telegram-Init-Data', ''))
     if not init or not code:
         return None
+    import re
     clean = code.strip()
-    if 'startapp=' in clean:
-        clean = clean.split('startapp=', 1)[1].split('&')[0]
+    m = re.search(r'(?:startapp=|start=|inv_)([A-Za-z0-9_-]+)', clean)
+    if m:
+        clean = m.group(1)
     if clean.startswith('inv_'):
         clean = clean[4:]
+    clean = clean.split('&')[0].split()[0].strip()
     conn = get_db()
     try:
         target = conn.execute(

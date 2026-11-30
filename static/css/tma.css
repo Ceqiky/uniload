@@ -1460,6 +1460,97 @@ html.kb-open .app-scroll {
 .a4-viewport { touch-action: pan-x pan-y; }
 #a4Stage .a4-paper { will-change: transform; }
 
+/* Onboarding / Unlinked Screen */
+.onb-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    padding: 2px 2px 0;
+}
+.onb-brand {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text);
+}
+.onb-card {
+    padding: 16px;
+}
+.onb-card-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.onb-hint {
+    margin-top: 12px;
+    text-align: center;
+    font-size: var(--fs-xs);
+    color: var(--muted);
+}
+.onb-mode-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.onb-mode-opt {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    width: 100%;
+    text-align: left;
+    padding: 11px 13px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1.5px solid transparent;
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.onb-mode-opt.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+}
+.onb-mode-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.onb-radio {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 1.8px solid var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.onb-mode-opt.active .onb-radio {
+    border-color: var(--accent);
+}
+.onb-mode-opt.active .onb-radio::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+.onb-demo-link {
+    display: block;
+    width: 100%;
+    margin-top: 12px;
+    padding: 6px 0 2px;
+    background: none;
+    border: none;
+    color: var(--accent);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    text-align: center;
+    cursor: pointer;
+}
+
 /* Respect system "Reduce Motion" */
 @media (prefers-reduced-motion: reduce) {
     .screen.animate .card, .screen.animate .swipe-card, .screen.animate .kpi-box,
@@ -1469,3 +1560,4 @@ html.kb-open .app-scroll {
     }
     .sheet, .backdrop, .card, .btn, .chip { transition-duration: 0.01ms; }
 }
+
