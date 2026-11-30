@@ -98,27 +98,24 @@ def _match_columns(header_row):
     return mapping
 
 
-def _extract_rows_from_bytes(file_bytes, filename=''):
-    """Returns list of rows (each row is a list of strings/values) from .xlsx or .csv/.tsv."""
+def _extract_sheets_from_bytes(file_bytes, filename=''):
+    """Returns list of dicts [{'name': sheet_name, 'rows': [row, ...]}, ...] from .xlsx or CSV/TSV."""
     fname = (filename or '').lower().strip()
     is_xlsx = fname.endswith('.xlsx') or (len(file_bytes) > 4 and file_bytes[:2] == b'PK')
 
     if is_xlsx:
         import openpyxl
         wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
-        rows = []
-        # Check active or all sheets and pick the sheet with the most data rows
-        best_rows = []
+        sheets = []
         for sheet_name in wb.sheetnames:
             ws = wb[sheet_name]
             sheet_rows = []
             for r in ws.iter_rows(values_only=True):
                 if any(c is not None and str(c).strip() != '' for c in r):
                     sheet_rows.append([c if c is not None else '' for c in r])
-            if len(sheet_rows) > len(best_rows):
-                best_rows = sheet_rows
-        rows = best_rows
-        return rows
+            if sheet_rows:
+                sheets.append({'name': sheet_name, 'rows': sheet_rows})
+        return sheets
 
     # Decode text for CSV / TSV
     text = None
@@ -143,7 +140,17 @@ def _extract_rows_from_bytes(file_bytes, filename=''):
             delimiter = '\t'
 
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-    return [r for r in reader if any(str(c).strip() for c in r)]
+    rows = [r for r in reader if any(str(c).strip() for c in r)]
+    return [{'name': 'CSV', 'rows': rows}] if rows else []
+
+
+def _extract_rows_from_bytes(file_bytes, filename=''):
+    """Returns flattened list of all non-empty rows across all sheets."""
+    sheets = _extract_sheets_from_bytes(file_bytes, filename)
+    all_rows = []
+    for s in sheets:
+        all_rows.extend(s['rows'])
+    return all_rows
 
 
 def _parse_float(val, default=0.0):
@@ -212,35 +219,9 @@ def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
     if not file_bytes:
         raise OpError('import_empty_file')
 
-    raw_rows = _extract_rows_from_bytes(file_bytes, filename)
-    if not raw_rows:
+    sheets = _extract_sheets_from_bytes(file_bytes, filename)
+    if not sheets:
         raise OpError('import_empty_file')
-
-    # Find best header row within first 15 rows
-    header_idx = 0
-    col_map = {}
-    for idx, row in enumerate(raw_rows[:15]):
-        candidate = _match_columns(row)
-        if len(candidate) > len(col_map) and ('discipline' in candidate or 'teacher' in candidate):
-            col_map = candidate
-            header_idx = idx
-
-    # Fallback positional columns if no recognizable header was found
-    data_rows = raw_rows[header_idx + 1:] if col_map else raw_rows
-    if not col_map:
-        # Assume simple template: Discipline | Groups | Credits | Semester | Teacher
-        sample_len = len(raw_rows[0])
-        if sample_len >= 2:
-            col_map = {'discipline': 0, 'groups': 1}
-            if sample_len >= 3:
-                col_map['credits'] = 2
-            if sample_len >= 4:
-                col_map['semester'] = 3
-            if sample_len >= 5:
-                col_map['teacher'] = 4
-
-    if 'discipline' not in col_map and 'teacher' not in col_map:
-        raise OpError('import_no_columns')
 
     conn = get_db()
     norm = get_department_settings('ru')['norm_credits'] or 65.0
@@ -269,115 +250,172 @@ def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
         assignments_created = 0
         total_credits = 0.0
 
-        def get_cell(row, key, default=''):
-            idx = col_map.get(key)
-            if idx is None or idx >= len(row):
-                return default
-            val = row[idx]
-            return str(val).strip() if val is not None else default
+        last_valid_col_map = None
 
-        for row in data_rows:
-            disc_name = get_cell(row, 'discipline')
-            teacher_raw = get_cell(row, 'teacher')
-
-            # Skip summary/total rows
-            if disc_name and any(w in disc_name.lower() for w in ('итого:', 'итого ', 'всего:', 'барлығы', 'total')):
+        for sheet in sheets:
+            sheet_name = sheet['name']
+            raw_rows = sheet['rows']
+            if not raw_rows:
                 continue
 
-            # Case 1: Teacher-only directory sheet (no discipline column or empty discipline)
-            if not disc_name and teacher_raw and not _is_unassigned_teacher(teacher_raw):
-                _ensure_teacher_and_user(
-                    conn,
-                    teacher_raw,
-                    rate_val=_parse_float(get_cell(row, 'rate'), 1.0),
-                    pos_raw=get_cell(row, 'position'),
-                    deg_raw=get_cell(row, 'degree'),
-                    norm=norm,
-                )
-                teachers_created += 1
-                continue
+            # Infer default semester / level from sheet name (e.g. "2 сем", "Магистратура")
+            s_name_lower = sheet_name.lower()
+            default_sem = 2 if any(w in s_name_lower for w in ('2 сем', 'сем 2', '2-сем', 'весен', 'spring', 'ii сем')) else 1
+            default_level = 1 if any(w in s_name_lower for w in ('маг', 'mag', 'master', 'phd', 'докт')) else 0
 
-            if not disc_name:
-                continue
+            # Find best header row within first 15 rows of this sheet
+            col_map = {}
+            header_idx = -1
+            for idx, row in enumerate(raw_rows[:15]):
+                candidate = _match_columns(row)
+                if len(candidate) > len(col_map) and ('discipline' in candidate or 'teacher' in candidate):
+                    col_map = candidate
+                    header_idx = idx
 
-            groups = get_cell(row, 'groups') or 'Поток-1'
-            semester = _parse_semester(get_cell(row, 'semester'))
-            kind = _parse_kind(get_cell(row, 'kind'))
-            level = _parse_level(get_cell(row, 'level'))
-            students = int(_parse_float(get_cell(row, 'students'), 25) or 25)
-
-            credits = _parse_float(get_cell(row, 'credits'), 0.0)
-            hours = _parse_float(get_cell(row, 'hours'), 0.0)
-            if credits <= 0 and hours > 0:
-                credits = round(hours / 30.0, 1)
-            if credits <= 0:
-                credits = 5.0
-            if hours <= 0:
-                hours = round(credits * 30.0, 1)
-
-            # Upsert discipline
-            d_row = conn.execute(
-                "SELECT id FROM disciplines WHERE LOWER(COALESCE(name_ru, name)) = LOWER(?) AND semester = ?",
-                (disc_name, semester),
-            ).fetchone()
-            if d_row:
-                disc_id = d_row['id']
+            if col_map:
+                last_valid_col_map = col_map
+                data_rows = raw_rows[header_idx + 1:]
+            elif last_valid_col_map and len(raw_rows[0]) >= max(last_valid_col_map.values(), default=0) + 1:
+                # Reuse column layout from previous sheet if header was absent
+                col_map = last_valid_col_map
+                data_rows = raw_rows
             else:
-                cur = conn.execute(
-                    """INSERT INTO disciplines (name, name_ru, name_kk, semester, degree_level, credits, hours, has_lecture)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (disc_name, disc_name, disc_name, semester, level, credits, hours, kind),
-                )
-                disc_id = cur.lastrowid
+                # Positional fallback if only 1 sheet or matches standard shape
+                sample_len = len(raw_rows[0]) if raw_rows else 0
+                if sample_len >= 2:
+                    col_map = {'discipline': 0, 'groups': 1}
+                    if sample_len >= 3:
+                        col_map['credits'] = 2
+                    if sample_len >= 4:
+                        col_map['semester'] = 3
+                    if sample_len >= 5:
+                        col_map['teacher'] = 4
+                    data_rows = raw_rows
+                else:
+                    # Skip decorative or summary sheets
+                    continue
 
-            # Check if identical load_item already exists (e.g. split rows in exported CSV)
-            li_row = conn.execute(
-                """SELECT id, credits FROM load_items
-                   WHERE discipline_id = ? AND LOWER(groups) = LOWER(?) AND has_lecture = ?""",
-                (disc_id, groups, kind),
-            ).fetchone()
-            if li_row:
-                item_id = li_row['id']
-            else:
-                cur = conn.execute(
-                    """INSERT INTO load_items (discipline_id, groups, student_count, has_lecture, degree_level, credits, academic_hours)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (disc_id, groups, students, kind, level, credits, hours),
-                )
-                item_id = cur.lastrowid
-                streams_imported += 1
-                total_credits += credits
+            if 'discipline' not in col_map and 'teacher' not in col_map:
+                continue
 
-            # Assign teacher if present
-            if teacher_raw and not _is_unassigned_teacher(teacher_raw):
-                tid, is_new_t = _ensure_teacher_and_user(
-                    conn,
-                    teacher_raw,
-                    rate_val=_parse_float(get_cell(row, 'rate'), 1.0),
-                    pos_raw=get_cell(row, 'position'),
-                    deg_raw=get_cell(row, 'degree'),
-                    norm=norm,
-                )
-                if is_new_t:
-                    teachers_created += 1
+            def make_get_cell(cmap):
+                def _get(row, key, default=''):
+                    idx = cmap.get(key)
+                    if idx is None or idx >= len(row):
+                        return default
+                    val = row[idx]
+                    return str(val).strip() if val is not None else default
+                return _get
 
-                alloc_cr = _parse_float(get_cell(row, 'assigned_credits'), 0.0)
-                if alloc_cr <= 0 or alloc_cr > credits:
-                    alloc_cr = credits
+            get_cell = make_get_cell(col_map)
 
-                existing_a = conn.execute(
-                    "SELECT id FROM assignments WHERE load_item_id = ? AND teacher_id = ?",
-                    (item_id, tid),
-                ).fetchone()
-                if not existing_a:
-                    role_ru = 'Лектор и практик' if kind else 'Преподаватель практики'
-                    role_kk = 'Дәріскер және практик' if kind else 'Практика оқытушысы'
-                    conn.execute(
-                        """INSERT INTO assignments (load_item_id, teacher_id, assigned_credits, assigned_hours, role, role_ru, role_kk, status)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, 'Утверждено')""",
-                        (item_id, tid, alloc_cr, round(alloc_cr * 30.0, 1), role_ru, role_ru, role_kk),
+            for row in data_rows:
+                disc_name = get_cell(row, 'discipline')
+                teacher_raw = get_cell(row, 'teacher')
+
+                # Skip summary/total rows
+                if disc_name and any(w in disc_name.lower() for w in ('итого:', 'итого ', 'всего:', 'барлығы', 'total')):
+                    continue
+
+                # Case 1: Teacher-only directory sheet (no discipline column or empty discipline)
+                if not disc_name and teacher_raw and not _is_unassigned_teacher(teacher_raw):
+                    _ensure_teacher_and_user(
+                        conn,
+                        teacher_raw,
+                        rate_val=_parse_float(get_cell(row, 'rate'), 1.0),
+                        pos_raw=get_cell(row, 'position'),
+                        deg_raw=get_cell(row, 'degree'),
+                        norm=norm,
                     )
-                    assignments_created += 1
+                    teachers_created += 1
+                    continue
+
+                if not disc_name:
+                    continue
+
+                groups = get_cell(row, 'groups') or 'Поток-1'
+                sem_val = get_cell(row, 'semester')
+                semester = _parse_semester(sem_val) if sem_val else default_sem
+                kind = _parse_kind(get_cell(row, 'kind'))
+                lvl_val = get_cell(row, 'level')
+                level = _parse_level(lvl_val) if lvl_val else default_level
+                students = int(_parse_float(get_cell(row, 'students'), 25) or 25)
+
+                credits = _parse_float(get_cell(row, 'credits'), 0.0)
+                hours = _parse_float(get_cell(row, 'hours'), 0.0)
+                if credits <= 0 and hours > 0:
+                    credits = round(hours / 30.0, 1)
+                if credits <= 0:
+                    credits = 5.0
+                if hours <= 0:
+                    hours = round(credits * 30.0, 1)
+
+                # Upsert discipline
+                d_row = conn.execute(
+                    "SELECT id FROM disciplines WHERE LOWER(COALESCE(name_ru, name)) = LOWER(?) AND semester = ?",
+                    (disc_name, semester),
+                ).fetchone()
+                if d_row:
+                    disc_id = d_row['id']
+                else:
+                    cur = conn.execute(
+                        """INSERT INTO disciplines (name, name_ru, name_kk, semester, degree_level, credits, hours, has_lecture)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (disc_name, disc_name, disc_name, semester, level, credits, hours, kind),
+                    )
+                    disc_id = cur.lastrowid
+
+                # Check if identical load_item already exists (e.g. split rows in exported CSV)
+                li_row = conn.execute(
+                    """SELECT id, credits FROM load_items
+                       WHERE discipline_id = ? AND LOWER(groups) = LOWER(?) AND has_lecture = ?""",
+                    (disc_id, groups, kind),
+                ).fetchone()
+                if li_row:
+                    item_id = li_row['id']
+                else:
+                    cur = conn.execute(
+                        """INSERT INTO load_items (discipline_id, groups, student_count, has_lecture, degree_level, credits, academic_hours)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (disc_id, groups, students, kind, level, credits, hours),
+                    )
+                    item_id = cur.lastrowid
+                    streams_imported += 1
+                    total_credits += credits
+
+                # Assign teacher if present
+                if teacher_raw and not _is_unassigned_teacher(teacher_raw):
+                    tid, is_new_t = _ensure_teacher_and_user(
+                        conn,
+                        teacher_raw,
+                        rate_val=_parse_float(get_cell(row, 'rate'), 1.0),
+                        pos_raw=get_cell(row, 'position'),
+                        deg_raw=get_cell(row, 'degree'),
+                        norm=norm,
+                    )
+                    if is_new_t:
+                        teachers_created += 1
+
+                    alloc_cr = _parse_float(get_cell(row, 'assigned_credits'), 0.0)
+                    if alloc_cr <= 0 or alloc_cr > credits:
+                        alloc_cr = credits
+
+                    existing_a = conn.execute(
+                        "SELECT id FROM assignments WHERE load_item_id = ? AND teacher_id = ?",
+                        (item_id, tid),
+                    ).fetchone()
+                    if not existing_a:
+                        role_ru = 'Лектор и практик' if kind else 'Преподаватель практики'
+                        role_kk = 'Дәріскер және практик' if kind else 'Практика оқытушысы'
+                        conn.execute(
+                            """INSERT INTO assignments (load_item_id, teacher_id, assigned_credits, assigned_hours, role, role_ru, role_kk, status)
+                               VALUES (?, ?, ?, ?, ?, ?, ?, 'Утверждено')""",
+                            (item_id, tid, alloc_cr, round(alloc_cr * 30.0, 1), role_ru, role_ru, role_kk),
+                        )
+                        assignments_created += 1
+
+        if streams_imported == 0 and teachers_created == 0:
+            raise OpError('import_no_columns')
 
         conn.execute(
             "INSERT INTO audit_logs (action, details) VALUES ('IMPORT', ?)",

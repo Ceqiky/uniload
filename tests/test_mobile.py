@@ -615,6 +615,32 @@ class TestTMAAndRBAC(unittest.TestCase):
         self.assertIsNotNone(aliya_user)
         self.assertIn('inv_', aliya_user['invite_link'])
 
+        # 4. Multi-sheet Excel import: test that ALL pages/sheets in workbook are imported
+        wb_multi = openpyxl.Workbook()
+        ws1 = wb_multi.active
+        ws1.title = '1 сем Бакалавриат'
+        ws1.append(['Наименование дисциплины', 'Группа', 'Кредиты', 'Преподаватель'])
+        ws1.append(['Анализ данных', 'ИИ-21', 5, 'Мусин Канат Б.'])
+
+        ws2 = wb_multi.create_sheet(title='2 сем Магистратура')
+        ws2.append(['Наименование дисциплины', 'Группа', 'Кредиты', 'Преподаватель'])
+        ws2.append(['Машинное обучение в робототехнике', 'МИИ-11', 6, 'Сериков Болат Т.'])
+
+        buf_multi = io.BytesIO()
+        wb_multi.save(buf_multi)
+        buf_multi.seek(0)
+
+        multi_res = self.client.post(
+            '/api/tma/import-workload',
+            headers=new_head_hdr,
+            data={'file': (buf_multi, 'multi_sheet_load.xlsx'), 'replace': '0'},
+            content_type='multipart/form-data',
+        ).get_json()
+        self.assertTrue(multi_res['ok'])
+        m_summary = multi_res['import_summary']
+        self.assertEqual(m_summary['streams_imported'], 2)
+        self.assertGreaterEqual(m_summary['teachers_imported'], 2)
+
 
 if __name__ == '__main__':
     unittest.main()
