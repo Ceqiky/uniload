@@ -1263,14 +1263,14 @@
     }
     window.addEventListener('resize', fitA4InModal);
 
-    async function openA4Preview(sheetApiUrl, pdfUrl, pdfName) {
+    async function openA4Preview(sheetApiUrl, pdfUrl, pdfName, titleText) {
         const d = await api(sheetApiUrl);
         state.a4Open = true;
         state.a4PdfUrl = pdfUrl;
         state.a4PdfName = pdfName;
         state.a4RefWidth = d.width || 820;
-        document.getElementById('a4CloseBtn').textContent = tr('close_btn');
-        document.getElementById('a4PdfBtn').textContent = tr('dl_pdf_btn');
+        const titleEl = document.getElementById('a4Title');
+        if (titleEl) titleEl.textContent = titleText || (pdfName.includes('forma_3') ? 'Форма №3' : 'Форма №2');
         document.getElementById('a4Stage').innerHTML = d.html;
         a4ModalEl.classList.add('open');
         requestAnimationFrame(fitA4InModal);
@@ -2347,18 +2347,30 @@
             } else if (act === 'preview-form2') {
                 haptic.tap();
                 const tid = Number(actEl.dataset.id);
+                const tObj = state.teachers.find((t) => t.id === tid);
+                const title = tObj ? `${tObj.short_name} · Форма №2` : 'Индивидуальный план';
                 const pdfUrl = `/api/tma/pdf/form2/${tid}.pdf?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
-                await openA4Preview(`/api/tma/sheet/form2/${tid}`, pdfUrl, `forma_2_${tid}.pdf`);
+                await openA4Preview(`/api/tma/sheet/form2/${tid}`, pdfUrl, `forma_2_${tid}.pdf`, title);
             } else if (act === 'preview-form3') {
                 haptic.tap();
                 const pdfUrl = `/api/tma/pdf/form3.pdf?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
-                await openA4Preview('/api/tma/sheet/form3', pdfUrl, 'forma_3_kafedra.pdf');
+                await openA4Preview('/api/tma/sheet/form3', pdfUrl, 'forma_3_kafedra.pdf', 'Сводная Форма №3');
             } else if (act === 'close-a4') {
                 haptic.tap();
                 closeA4Preview();
-            } else if (act === 'download-a4-pdf') {
+            } else if (act === 'share-a4-pdf' || act === 'download-a4-pdf') {
                 haptic.tap('medium');
-                downloadExternal(state.a4PdfUrl, state.a4PdfName);
+                const fullUrl = location.origin + state.a4PdfUrl;
+                if (navigator.share && navigator.canShare) {
+                    navigator.share({
+                        title: document.getElementById('a4Title')?.textContent || state.a4PdfName,
+                        url: fullUrl,
+                    }).catch(() => downloadExternal(state.a4PdfUrl, state.a4PdfName));
+                } else if (tg?.openLink) {
+                    tg.openLink(fullUrl);
+                } else {
+                    downloadExternal(state.a4PdfUrl, state.a4PdfName);
+                }
             } else if (act === 'apply-one-sug') {
                 haptic.tap('medium');
                 const sg = state.suggestions[Number(actEl.dataset.idx)];

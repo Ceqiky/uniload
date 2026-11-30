@@ -424,25 +424,27 @@ html.kb-open .app-scroll {
 /* Buttons */
 .btn {
     border: none;
-    border-radius: 11px;
-    padding: 10px 14px;
+    border-radius: 12px;
+    min-height: 44px; /* Apple HIG standard touch target */
+    padding: 11px 16px;
     font-size: var(--fs-sm);
     font-weight: 600;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 7px;
     transition: transform 0.1s ease, opacity 0.15s ease;
     text-decoration: none;
+    touch-action: manipulation;
 }
 .btn:active { transform: scale(0.97); opacity: 0.88; }
 .btn-primary { background: var(--accent); color: var(--accent-fg); }
 .btn-ok { background: var(--ok); color: #fff; }
 .btn-danger { background: var(--pill-free-bg); color: var(--pill-free-fg); }
 .btn-ghost { background: var(--surface-2); color: var(--text); }
-.btn-sm { padding: 6px 12px; font-size: var(--fs-sm); border-radius: 999px; }
-.btn-xs { padding: 5px 10px; font-size: var(--fs-xs); border-radius: 8px; }
+.btn-sm { min-height: 38px; padding: 8px 14px; font-size: var(--fs-sm); border-radius: 10px; }
+.btn-xs { min-height: 32px; padding: 6px 12px; font-size: var(--fs-xs); border-radius: 8px; }
 .btn-block { width: 100%; }
 
 /* Segmented Controls & Zero-Select Choice Pickers */
@@ -758,7 +760,7 @@ html.kb-open .app-scroll {
     outline: none;
 }
 
-/* In-App A4 Paper Modal */
+/* In-App A4 Paper Modal — Apple iOS Quick Look Style */
 .a4-modal {
     position: fixed;
     inset: 0;
@@ -768,32 +770,60 @@ html.kb-open .app-scroll {
     flex-direction: column;
 }
 .a4-modal.open { display: flex; }
+
+.a4-nav {
+    height: calc(48px + var(--safe-top));
+    padding-top: var(--safe-top);
+    padding-left: 14px;
+    padding-right: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 0.5px solid var(--sep);
+    flex-shrink: 0;
+    z-index: 10;
+}
+
+.a4-nav-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 60%;
+}
+
+.a4-nav-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background 0.15s ease, transform 0.1s ease;
+}
+.a4-nav-btn:active {
+    background: var(--surface-2);
+    transform: scale(0.92);
+}
+
 .a4-viewport {
     flex: 1;
     overflow: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
-    padding: calc(10px + var(--safe-top)) 10px 80px;
+    padding: 12px 10px calc(24px + var(--safe-bottom));
 }
-.a4-bar {
-    position: fixed;
-    left: 14px;
-    right: 14px;
-    bottom: calc(12px + var(--safe-bottom));
-    max-width: 420px;
-    margin: 0 auto;
-    background: var(--glass);
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
-    border: 0.5px solid var(--sep);
-    border-radius: 999px;
-    padding: 6px;
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22);
-}
-.a4-bar .btn { flex: 1; }
 
 /* Toast */
 .toast-pill {
