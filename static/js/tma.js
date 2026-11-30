@@ -302,17 +302,25 @@
             err_invalid_invite: 'Код или ссылка не найдены',
             import_row_lbl: 'Импорт нагрузки',
             import_row_btn: 'Excel / CSV',
-            import_title: 'Импорт из Excel / CSV',
-            import_desc: 'Загрузите таблицу (.xlsx или .csv) — потоки и карточки ППС создадутся автоматически.',
-            import_pick_file: 'Выбрать файл (.xlsx, .csv)',
-            import_replace_lbl: 'Очистить текущую базу',
-            import_template_btn: 'Шаблон таблицы (CSV)',
-            import_paste_lbl: 'Или вставьте строки из Excel:',
+            import_title: 'Импорт нагрузки',
+            import_desc: 'Загрузите файл Excel или CSV для автоматического создания потоков и преподавателей.',
+            import_mode_append: 'Дополнить базу',
+            import_mode_replace: 'Заменить всё',
+            import_mode_append_desc: 'Новые потоки добавятся к существующим без удаления данных',
+            import_mode_replace_desc: 'Текущие потоки и назначения будут удалены перед импортом',
+            import_drop_title: 'Выбрать файл (.xlsx, .csv)',
+            import_drop_sub: 'Нажмите для выбора таблицы с устройства',
+            import_template_action: 'Скачать образец таблицы (.csv)',
+            import_paste_toggle: 'Вставить строки текстом вручную',
             import_paste_ph: 'Семестр | Дисциплина | Группа | Кредиты | Преподаватель',
-            import_run_btn: 'Импортировать',
+            import_run_btn: 'Импортировать текст',
             import_done: 'Импортировано',
+            import_uploading: 'Импорт файла...',
+            import_dev_tools: 'Для тестирования:',
             reset_empty_btn: 'Очистить базу',
             reset_demo_btn: 'Демо-данные',
+            reset_confirm_empty: 'Вы уверены, что хотите полностью очистить базу кафедры? Все потоки и назначения будут удалены.',
+            reset_confirm_demo: 'Загрузить демонстрационную нагрузку кафедры?',
             setup_box_title: 'Настройка кафедры',
             setup_box_desc: 'Укажите данные для запуска рабочего пространства.',
             setup_dept_ph: 'Название кафедры (напр. ВШ-ВТ)',
@@ -565,17 +573,25 @@
             err_invalid_invite: 'Код немесе сілтеме табылмады',
             import_row_lbl: 'Жүктеме импорты',
             import_row_btn: 'Excel / CSV',
-            import_title: 'Excel / CSV импорты',
-            import_desc: 'Кестені (.xlsx немесе .csv) жүктеңіз — ағындар мен ОПҚ автоматты құрылады.',
-            import_pick_file: 'Файлды таңдау (.xlsx, .csv)',
-            import_replace_lbl: 'Ағымдағы базаны тазалау',
-            import_template_btn: 'Кесте үлгісі (CSV)',
-            import_paste_lbl: 'Немесе Excel жолдарын қойыңыз:',
+            import_title: 'Жүктеме импорты',
+            import_desc: 'Ағындар мен оқытушыларды автоматты құру үшін Excel немесе CSV файлын жүктеңіз.',
+            import_mode_append: 'Базаны толықтыру',
+            import_mode_replace: 'Барлығын ауыстыру',
+            import_mode_append_desc: 'Жаңа ағындар деректерді өшірмей қосылады',
+            import_mode_replace_desc: 'Ағымдағы ағындар мен тағайындаулар импорт алдында жойылады',
+            import_drop_title: 'Файлды таңдау (.xlsx, .csv)',
+            import_drop_sub: 'Құрылғыдан кестені таңдау үшін басыңыз',
+            import_template_action: 'Кесте үлгісін жүктеп алу (.csv)',
+            import_paste_toggle: 'Жолдарды мәтін түрінде қою',
             import_paste_ph: 'Семестр | Пән | Топ | Кредит | Оқытушы',
-            import_run_btn: 'Импорттау',
+            import_run_btn: 'Мәтінді импорттау',
             import_done: 'Импортталды',
+            import_uploading: 'Файл импортталуда...',
+            import_dev_tools: 'Тестілеу үшін:',
             reset_empty_btn: 'Базаны тазалау',
             reset_demo_btn: 'Демо-деректер',
+            reset_confirm_empty: 'Кафедра базасын толық тазалауға сенімдісіз бе? Барлық ағындар мен тағайындаулар өшіріледі.',
+            reset_confirm_demo: 'Демонстрациялық жүктеме деректерін жүктеу керек пе?',
             setup_box_title: 'Кафедраны баптау',
             setup_box_desc: 'Жұмыс кеңістігін іске қосу үшін деректерді енгізіңіз.',
             setup_dept_ph: 'Кафедра атауы (мыс. ЕТ ЖМ)',
@@ -2317,31 +2333,62 @@
         }
 
         if (ctx.type === 'import-sheet') {
+            state.importReplace = false;
             const tplUrl = `/api/tma/export/template-csv?dl_token=${encodeURIComponent(state.dlToken)}`;
+            const docSvg = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
+            const uploadCloudSvg = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
+            const downloadSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:6px;">📥 ${esc(tr('import_title'))}</div>
-                <p class="t-xs muted" style="margin-bottom:12px;">${esc(tr('import_desc'))}</p>
-                <input type="file" id="importFileInput" accept=".xlsx,.csv,.tsv" style="display:none;">
-                <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer;" class="t-xs">
-                    <input type="checkbox" id="importReplaceCheck" style="width:16px;height:16px;">
-                    <span>${esc(tr('import_replace_lbl'))}</span>
-                </label>
-                <button type="button" class="btn btn-primary btn-block" style="margin-bottom:8px;" data-action="trigger-import-file">
-                    📄 ${esc(tr('import_pick_file'))}
-                </button>
-                <button type="button" class="btn btn-ghost btn-block" style="margin-bottom:14px;" data-action="ext-download" data-url="${esc(tplUrl)}" data-fn="uniload_import_template.csv">
-                    ⬇️ ${esc(tr('import_template_btn'))}
-                </button>
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('import_paste_lbl'))}</label>
-                    <textarea id="importPasteText" rows="4" class="field-input" placeholder="${esc(tr('import_paste_ph'))}"></textarea>
-                </div>
-                <button type="button" class="btn btn-soft btn-block" style="margin-bottom:14px;" data-action="submit-import-paste">
-                    ${esc(tr('import_run_btn'))}
-                </button>
-                <div style="border-top:0.5px solid var(--sep);padding-top:12px;display:flex;gap:8px;">
-                    <button type="button" class="btn btn-ghost btn-sm" style="flex:1;" data-action="reset-workspace" data-mode="demo">${esc(tr('reset_demo_btn'))}</button>
-                    <button type="button" class="btn btn-danger btn-sm" style="flex:1;" data-action="reset-workspace" data-mode="empty">${esc(tr('reset_empty_btn'))}</button>
+                <div class="import-sheet-wrap">
+                    <div class="import-head">
+                        <div class="import-head-icon">${docSvg}</div>
+                        <div>
+                            <div class="t-lg fw-7">${esc(tr('import_title'))}</div>
+                            <div class="t-xs muted" style="margin-top:2px;">${esc(tr('import_desc'))}</div>
+                        </div>
+                    </div>
+
+                    <div class="segmented import-mode-seg" role="group">
+                        <button type="button" class="active" data-action="set-import-mode" data-mode="append">
+                            ${esc(tr('import_mode_append'))}
+                        </button>
+                        <button type="button" class="" data-action="set-import-mode" data-mode="replace">
+                            ${esc(tr('import_mode_replace'))}
+                        </button>
+                    </div>
+                    <div id="importModeHint" class="import-mode-hint">${esc(tr('import_mode_append_desc'))}</div>
+
+                    <input type="file" id="importFileInput" accept=".xlsx,.xls,.csv,.tsv" style="display:none;">
+                    <button type="button" class="import-dropzone" data-action="trigger-import-file">
+                        <div class="import-dropzone-icon">${uploadCloudSvg}</div>
+                        <div class="import-dropzone-title">${esc(tr('import_drop_title'))}</div>
+                        <div class="import-dropzone-sub">${esc(tr('import_drop_sub'))}</div>
+                    </button>
+
+                    <button type="button" class="import-tpl-btn" data-action="ext-download" data-url="${esc(tplUrl)}" data-fn="uniload_import_template.csv">
+                        ${downloadSvg}
+                        <span>${esc(tr('import_template_action'))}</span>
+                    </button>
+
+                    <details class="import-details">
+                        <summary class="import-details-sum">${esc(tr('import_paste_toggle'))}</summary>
+                        <div class="import-details-body">
+                            <textarea id="importPasteText" rows="3" class="field-input" placeholder="${esc(tr('import_paste_ph'))}"></textarea>
+                            <button type="button" class="btn btn-ghost btn-block btn-sm" style="margin-top:8px;" data-action="submit-import-paste">
+                                ${esc(tr('import_run_btn'))}
+                            </button>
+                        </div>
+                    </details>
+
+                    <div class="import-dev-footer">
+                        <span class="muted t-xs">${esc(tr('import_dev_tools'))}</span>
+                        <div class="import-dev-actions">
+                            <button type="button" class="link-btn t-xs" data-action="reset-workspace" data-mode="demo">${esc(tr('reset_demo_btn'))}</button>
+                            <span class="muted" style="opacity:0.4;">•</span>
+                            <button type="button" class="link-btn t-xs" style="color:var(--err);" data-action="reset-workspace" data-mode="empty">${esc(tr('reset_empty_btn'))}</button>
+                        </div>
+                    </div>
                 </div>`;
             return;
         }
@@ -2726,6 +2773,18 @@
                 closeSheet();
                 applyBootstrap(d);
                 showToast(tr('profile_saved'));
+            } else if (act === 'set-import-mode') {
+                haptic.select();
+                const mode = actEl.dataset.mode;
+                state.importReplace = (mode === 'replace');
+                document.querySelectorAll('.import-mode-seg button').forEach((b) => {
+                    b.classList.toggle('active', b.dataset.mode === mode);
+                });
+                const hintEl = document.getElementById('importModeHint');
+                if (hintEl) {
+                    hintEl.textContent = tr(state.importReplace ? 'import_mode_replace_desc' : 'import_mode_append_desc');
+                    hintEl.style.color = state.importReplace ? 'var(--err)' : 'var(--muted)';
+                }
             } else if (act === 'open-import-sheet') {
                 haptic.tap();
                 openSheet({ type: 'import-sheet' });
@@ -2736,7 +2795,20 @@
                     fileInput.onchange = async () => {
                         const file = fileInput.files?.[0];
                         if (!file) return;
-                        const replace = Boolean(document.getElementById('importReplaceCheck')?.checked);
+                        const replace = Boolean(state.importReplace);
+                        if (replace) {
+                            const conf = window.confirm(tr('reset_confirm_empty'));
+                            if (!conf) {
+                                fileInput.value = '';
+                                return;
+                            }
+                        }
+                        const dropzone = document.querySelector('.import-dropzone');
+                        if (dropzone) {
+                            dropzone.classList.add('loading');
+                            const titleEl = dropzone.querySelector('.import-dropzone-title');
+                            if (titleEl) titleEl.textContent = tr('import_uploading');
+                        }
                         const fd = new FormData();
                         fd.append('file', file);
                         fd.append('replace', replace ? '1' : '0');
@@ -2753,6 +2825,11 @@
                             if (!resp.ok || !d.ok) {
                                 haptic.err();
                                 showToast(tr('err_generic'));
+                                if (dropzone) {
+                                    dropzone.classList.remove('loading');
+                                    const titleEl = dropzone.querySelector('.import-dropzone-title');
+                                    if (titleEl) titleEl.textContent = tr('import_drop_title');
+                                }
                                 return;
                             }
                             haptic.ok();
@@ -2764,6 +2841,11 @@
                         } catch (_) {
                             haptic.err();
                             showToast(tr('err_generic'));
+                            if (dropzone) {
+                                dropzone.classList.remove('loading');
+                                const titleEl = dropzone.querySelector('.import-dropzone-title');
+                                if (titleEl) titleEl.textContent = tr('import_drop_title');
+                            }
                         }
                     };
                     fileInput.click();
@@ -2771,10 +2853,14 @@
             } else if (act === 'submit-import-paste') {
                 haptic.tap('medium');
                 const text = document.getElementById('importPasteText')?.value || '';
-                const replace = Boolean(document.getElementById('importReplaceCheck')?.checked);
+                const replace = Boolean(state.importReplace);
                 if (!text.trim()) {
                     showToast(tr('err_generic'));
                     return;
+                }
+                if (replace) {
+                    const conf = window.confirm(tr('reset_confirm_empty'));
+                    if (!conf) return;
                 }
                 const d = await api('/api/tma/import-workload', {
                     method: 'POST',
@@ -2787,8 +2873,10 @@
                 const sum = d.import_summary || {};
                 showToast(`${tr('import_done')}: ${sum.streams_imported || 0} / ${sum.teachers_imported || 0}`);
             } else if (act === 'reset-workspace') {
-                haptic.tap('medium');
                 const mode = actEl.dataset.mode || 'empty';
+                const msg = tr(mode === 'empty' ? 'reset_confirm_empty' : 'reset_confirm_demo');
+                if (!window.confirm(msg)) return;
+                haptic.tap('medium');
                 const d = await api('/api/tma/reset-workspace', { method: 'POST', body: { mode } });
                 haptic.ok();
                 state.usersList = null;
