@@ -284,27 +284,27 @@
             err_over: 'Сумма долей больше кредитов потока',
             err_last_admin: 'Нельзя снять права с единственного заведующего',
             err_generic: 'Проверьте заполнение полей',
-            import_row_lbl: 'Импорт нагрузки (Excel / CSV)',
-            import_row_btn: 'Загрузить файл',
-            import_title: 'Импорт нагрузки из Excel / CSV',
-            import_desc: 'Загрузите файл .xlsx или .csv со списком дисциплин, групп, кредитов и преподавателей. Система автоматически создаст потоки, карточки ППС и персональные ссылки для входа.',
+            import_row_lbl: 'Импорт нагрузки',
+            import_row_btn: 'Excel / CSV',
+            import_title: 'Импорт из Excel / CSV',
+            import_desc: 'Загрузите таблицу (.xlsx или .csv) — потоки и карточки ППС создадутся автоматически.',
             import_pick_file: 'Выбрать файл (.xlsx, .csv)',
-            import_replace_lbl: 'Очистить старую нагрузку перед импортом',
-            import_template_btn: 'Скачать шаблон Excel (CSV)',
-            import_paste_lbl: 'Или вставьте строки из Excel / Таблиц:',
+            import_replace_lbl: 'Очистить текущую базу',
+            import_template_btn: 'Шаблон таблицы (CSV)',
+            import_paste_lbl: 'Или вставьте строки из Excel:',
             import_paste_ph: 'Семестр | Дисциплина | Группа | Кредиты | Преподаватель',
-            import_run_btn: 'Распознать и загрузить',
+            import_run_btn: 'Импортировать',
             import_done: 'Импортировано',
-            reset_empty_btn: 'Очистить базу (начать с нуля)',
-            reset_demo_btn: 'Загрузить демо-кафедру',
-            setup_box_title: 'Нашли бота в поиске? Настройте под свою кафедру',
-            setup_box_desc: 'Создайте рабочее пространство заведующего кафедрой, загрузите свой Excel с нагрузкой и разошлите приглашения преподавателям.',
-            setup_dept_ph: 'Название кафедры (напр. Вычислительная техника)',
-            setup_fio_ph: 'Ваше ФИО (Заведующий кафедрой)',
-            setup_clean_lbl: 'Начать с чистой базы (для загрузки своего Excel)',
-            setup_start_btn: 'Создать кафедру и войти как Заведующий',
-            copy_all_invites: 'Скопировать все ссылки',
-            all_invites_copied: 'Ссылки всех преподавателей скопированы',
+            reset_empty_btn: 'Очистить базу',
+            reset_demo_btn: 'Демо-данные',
+            setup_box_title: 'Новая кафедра',
+            setup_box_desc: 'Создайте пространство кафедры для распределения нагрузки.',
+            setup_dept_ph: 'Название кафедры',
+            setup_fio_ph: 'Ваше ФИО',
+            setup_clean_lbl: 'Пустая база (для загрузки своего Excel)',
+            setup_start_btn: 'Создать кафедру',
+            copy_all_invites: 'Все ссылки',
+            all_invites_copied: 'Ссылки скопированы',
         },
         kk: {
             role_admin: 'Меңгеруші',
@@ -531,27 +531,27 @@
             err_over: 'Үлестер қосындысы ағын кредитінен асып кетті',
             err_last_admin: 'Жалғыз меңгерушінің құқығын алуға болмайды',
             err_generic: 'Өрістерді тексеріңіз',
-            import_row_lbl: 'Жүктемені импорттау (Excel / CSV)',
-            import_row_btn: 'Файл жүктеу',
-            import_title: 'Excel / CSV арқылы жүктемені импорттау',
-            import_desc: 'Пәндер, топтар, кредиттер мен оқытушылар тізімі бар .xlsx немесе .csv файлын жүктеңіз. Жүйе ағындарды, ОПҚ карточкаларын және шақыру сілтемелерін автоматты түрде жасайды.',
+            import_row_lbl: 'Жүктеме импорты',
+            import_row_btn: 'Excel / CSV',
+            import_title: 'Excel / CSV импорты',
+            import_desc: 'Кестені (.xlsx немесе .csv) жүктеңіз — ағындар мен ОПҚ автоматты құрылады.',
             import_pick_file: 'Файлды таңдау (.xlsx, .csv)',
-            import_replace_lbl: 'Импорт алдында ескі жүктемені тазалау',
-            import_template_btn: 'Excel үлгісін жүктеп алу (CSV)',
-            import_paste_lbl: 'Немесе Excel-ден жолдарды көшіріп қойыңыз:',
+            import_replace_lbl: 'Ағымдағы базаны тазалау',
+            import_template_btn: 'Кесте үлгісі (CSV)',
+            import_paste_lbl: 'Немесе Excel жолдарын қойыңыз:',
             import_paste_ph: 'Семестр | Пән | Топ | Кредит | Оқытушы',
-            import_run_btn: 'Тану және жүктеу',
+            import_run_btn: 'Импорттау',
             import_done: 'Импортталды',
-            reset_empty_btn: 'Базаны тазалау (нөлден бастау)',
-            reset_demo_btn: 'Демо-кафедраны жүктеу',
-            setup_box_title: 'Ботты іздеу арқылы таптыңыз ба? Өз кафедраңызға баптаңыз',
-            setup_box_desc: 'Кафедра меңгерушісінің жұмыс орнын ашып, Excel жүктемесін енгізіңіз және оқытушыларға шақыру жіберіңіз.',
-            setup_dept_ph: 'Кафедра атауы (мыс. Есептеу техникасы)',
-            setup_fio_ph: 'Аты-жөніңіз (Кафедра меңгерушісі)',
-            setup_clean_lbl: 'Таза базадан бастау (өз Excel файлын жүктеу үшін)',
-            setup_start_btn: 'Кафедра ашу және Меңгеруші ретінде кіру',
-            copy_all_invites: 'Барлық сілтемелерді көшіру',
-            all_invites_copied: 'Барлық оқытушылардың сілтемелері көшірілді',
+            reset_empty_btn: 'Базаны тазалау',
+            reset_demo_btn: 'Демо-деректер',
+            setup_box_title: 'Жаңа кафедра',
+            setup_box_desc: 'Жүктемені бөлу үшін кафедра кеңістігін ашыңыз.',
+            setup_dept_ph: 'Кафедра атауы',
+            setup_fio_ph: 'Аты-жөніңіз',
+            setup_clean_lbl: 'Таза база (өз Excel файлын жүктеу үшін)',
+            setup_start_btn: 'Кафедра ашу',
+            copy_all_invites: 'Барлық сілтеме',
+            all_invites_copied: 'Сілтемелер көшірілді',
         },
     };
 
@@ -865,11 +865,6 @@
         } else {
             topStrip = `<div class="section-bar">
                 <div class="section-left">
-                    ${canAssign ? `
-                    <button type="button" class="sec-pill-btn" data-action="toggle-bulk">
-                        ${checkSvg}
-                        <span>${esc(tr('bulk_enter'))}</span>
-                    </button>` : ''}
                     <span class="num">${esc(tr('streams_found'))}: <strong>${list.length}</strong></span>
                     ${tagsHtml}
                 </div>
@@ -2435,11 +2430,16 @@
                 vis.forEach((s) => { if (allSel) state.bulkIds.delete(s.id); else state.bulkIds.add(s.id); });
                 renderAll();
             } else if (act === 'open-stream') {
+                if (state.lastLongPressAt && Date.now() - state.lastLongPressAt < 450) return;
                 const id = Number(actEl.dataset.id);
                 if (state.bulkMode) {
                     haptic.select();
-                    if (state.bulkIds.has(id)) state.bulkIds.delete(id);
-                    else state.bulkIds.add(id);
+                    if (state.bulkIds.has(id)) {
+                        state.bulkIds.delete(id);
+                        if (!state.bulkIds.size) state.bulkMode = false;
+                    } else {
+                        state.bulkIds.add(id);
+                    }
                     renderMain();
                     renderBulkBar();
                     return;
@@ -3341,6 +3341,64 @@
             cell.addEventListener('touchend', onCellTouchEnd, { passive: true });
             cell.addEventListener('touchcancel', onCellTouchEnd, { passive: true });
         }, { passive: true });
+    })();
+
+    // Long-press on a stream card enters bulk selection mode & selects that stream
+    (() => {
+        let lpTimer = 0, startX = 0, startY = 0;
+        const clearLp = () => {
+            if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
+        };
+        const activateBulkForCard = (card) => {
+            if (!card || !state.perms.has('assign')) return;
+            const id = Number(card.dataset.id);
+            if (!id) return;
+            state.lastLongPressAt = Date.now();
+            haptic.tap('heavy');
+            if (!state.bulkMode) {
+                state.bulkMode = true;
+                state.bulkIds.clear();
+            }
+            if (state.bulkIds.has(id)) {
+                state.bulkIds.delete(id);
+                if (!state.bulkIds.size) state.bulkMode = false;
+            } else {
+                state.bulkIds.add(id);
+            }
+            renderAll();
+        };
+
+        document.addEventListener('touchstart', (e) => {
+            clearLp();
+            if (!state.perms.has('assign')) return;
+            const card = e.target.closest('[data-action="open-stream"]');
+            if (!card || e.target.closest('button')) return;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            lpTimer = setTimeout(() => {
+                lpTimer = 0;
+                activateBulkForCard(card);
+            }, 380);
+        }, { passive: true });
+
+        document.addEventListener('touchmove', (e) => {
+            if (!lpTimer) return;
+            const dx = Math.abs(e.touches[0].clientX - startX);
+            const dy = Math.abs(e.touches[0].clientY - startY);
+            if (dx > 10 || dy > 10) clearLp();
+        }, { passive: true });
+
+        document.addEventListener('touchend', clearLp, { passive: true });
+        document.addEventListener('touchcancel', clearLp, { passive: true });
+
+        document.addEventListener('contextmenu', (e) => {
+            const card = e.target.closest('[data-action="open-stream"]');
+            if (card && state.perms.has('assign')) {
+                e.preventDefault();
+                clearLp();
+                activateBulkForCard(card);
+            }
+        });
     })();
 
     api('/api/tma/bootstrap').then(applyBootstrap).catch(() => {

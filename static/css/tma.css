@@ -287,7 +287,12 @@ html.kb-open .app-scroll {
     margin-bottom: 8px;
     transition: transform 0.14s var(--spring);
 }
-.card.tap { cursor: pointer; }
+.card.tap {
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
 .card.tap:active { transform: scale(0.986); }
 .card.selected {
     border: 1.5px solid var(--accent);
