@@ -632,10 +632,12 @@ def create_request(teacher_id, kind, message, item_id=None):
 
 def list_requests(lang, teacher_id=None):
     conn = get_db()
-    sql = """SELECT r.id, r.teacher_id, t.short_name, r.request_type, r.message, r.status, r.created_at,
-                    r.load_item_id, d.name_ru, d.name_kk, d.name, li.groups
+    sql = """SELECT r.id, r.teacher_id, t.short_name, t.full_name, r.request_type, r.message, r.status, r.created_at,
+                    r.load_item_id, d.name_ru, d.name_kk, d.name, li.groups,
+                    u.username, u.telegram_id
              FROM teacher_requests r
              JOIN teachers t ON t.id = r.teacher_id
+             LEFT JOIN users u ON u.teacher_id = t.id
              LEFT JOIN load_items li ON li.id = r.load_item_id
              LEFT JOIN disciplines d ON d.id = li.discipline_id"""
     params = ()
@@ -655,7 +657,7 @@ def list_requests(lang, teacher_id=None):
 
 
 def resolve_request(req_id, status):
-    if status not in ('approved', 'rejected', 'pending'):
+    if status not in ('approved', 'rejected', 'pending', 'read'):
         raise OpError('bad_request')
     conn = get_db()
     conn.execute("UPDATE teacher_requests SET status = ? WHERE id = ?", (status, req_id))

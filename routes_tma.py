@@ -3,7 +3,7 @@ from functools import wraps
 from flask import Blueprint, Response, g, jsonify, render_template, request, session
 
 import config
-from database import migrate
+from database import get_db, migrate
 from i18n import get_current_lang
 from services.gsheets_service import export_google_sheets_csv
 from services.load_service import get_teacher_profile
@@ -329,12 +329,36 @@ def api_my_request():
         return jsonify({'ok': False, 'error': 'no_teacher_profile'}), 400
     data = request.get_json(silent=True) or {}
     kind = data.get('kind', 'comment')
-    msg = data.get('message', '')
-    create_request(tid, kind, msg, data.get('item_id'))
+    msg = (data.get('message') or '').strip()
+    item_id = data.get('item_id')
+    create_request(tid, kind, msg, item_id)
+
+    conn = get_db()
+    row = conn.execute(
+        "SELECT full_name, short_name, position_ru, degree_ru FROM teachers WHERE id = ?", (tid,)
+    ).fetchone()
+    conn.close()
+    t_row = dict(row) if row else {}
+    teacher_name = (t_row.get('full_name') or t_row.get('short_name')) if t_row else _actor(user)
+    deg_str = f" · {t_row['degree_ru']}" if t_row.get('degree_ru') else ""
+    pos_deg = f"{t_row.get('position_ru') or 'Преподаватель'}{deg_str}" if t_row else ""
+
     if kind == 'approve_load':
-        notify_action(user, f"✅ <b>Нагрузка подтверждена</b>\n👤 {_esc(_actor(user))}")
+        notify_text = (
+            f"✅ <b>Нагрузка согласована преподавателем</b>\n"
+            f"👤 <b>Преподаватель:</b> {_esc(teacher_name)}\n"
+            f"📌 <b>Должность:</b> {_esc(pos_deg)}"
+        )
     else:
-        notify_action(user, f"💬 <b>Заявка от преподавателя</b>\n👤 {_esc(_actor(user))}\n📝 {_esc(msg)}")
+        stream_line = f"\n📚 <b>Поток / дисциплина:</b> {describe_stream(item_id)}" if item_id else ""
+        notify_text = (
+            f"💬 <b>Новое сообщение заведующему кафедрой</b>\n"
+            f"👤 <b>Преподаватель:</b> {_esc(teacher_name)}\n"
+            f"📌 <b>Должность:</b> {_esc(pos_deg)}"
+            f"{stream_line}\n"
+            f"📝 <b>Сообщение:</b>\n«{_esc(msg)}»"
+        )
+    notify_action(user, notify_text, target_teacher_ids=[tid])
     return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
 
 
@@ -348,16 +372,35 @@ def api_inbox():
 @require_perm('inbox')
 def api_inbox_resolve(req_id):
     data = request.get_json(silent=True) or {}
-    st = data.get('status', 'approved')
+    st = data.get('status', 'read')
     resolve_request(req_id, st)
     items = list_requests(get_current_lang())
     req_row = next((r for r in items if r['id'] == req_id), None)
-    st_label = '✅ Принята' if st == 'approved' else '❌ Отклонена'
-    msg_snippet = f"\n📝 «{_esc((req_row.get('message') or '')[:120])}»" if req_row and req_row.get('message') else ""
+    
+    actor_name = g.auth_payload.get('full_name') or 'Заведующий кафедрой'
+    if req_row and req_row.get('request_type') == 'comment':
+        if st in ('read', 'approved'):
+            notify_text = (
+                f"👁 <b>Заведующий ознакомился с вашим сообщением</b>\n"
+                f"👤 <b>Заведующий:</b> {_esc(actor_name)}\n"
+                f"📝 <b>Ваше сообщение:</b> «{_esc((req_row.get('message') or '')[:200])}»"
+            )
+        else:
+            notify_text = (
+                f"📩 <b>Сообщение отклонено заведующим</b>\n"
+                f"👤 <b>Заведующий:</b> {_esc(actor_name)}\n"
+                f"📝 <b>Ваше сообщение:</b> «{_esc((req_row.get('message') or '')[:200])}»"
+            )
+    else:
+        st_label = '✅ Принята' if st in ('approved', 'read') else '❌ Отклонена'
+        msg_snippet = f"\n📝 «{_esc((req_row.get('message') or '')[:120])}»" if req_row and req_row.get('message') else ""
+        notify_text = f"📩 <b>Заявка {st_label}</b>{msg_snippet}\n👤 {_esc(actor_name)}"
+
     notify_action(
         g.auth_payload,
-        f"📩 <b>Заявка {st_label}</b>{msg_snippet}\n👤 {_esc(_actor(g.auth_payload))}",
+        notify_text,
         target_teacher_ids=[req_row['teacher_id']] if req_row else None,
+        include_admins=False,
     )
     return jsonify({'ok': True, 'items': items})
 

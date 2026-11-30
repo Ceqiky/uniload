@@ -511,6 +511,53 @@ class TestTMAAndRBAC(unittest.TestCase):
         })
         self.assertEqual(forbidden_res.status_code, 403)
 
+    def test_12_teacher_comment_notification_and_inbox_read(self):
+        from unittest.mock import patch
+        admin_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700001, 'first_name': 'Head'})}
+        teacher_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700002, 'first_name': 'Artem'})}
+
+        sent = []
+        def fake_send(cid, txt):
+            sent.append((cid, txt))
+
+        # Teacher sends a comment to the head of department
+        with patch('services.bot_notify.send_telegram_message', side_effect=fake_send):
+            r = self.client.post('/api/tma/my/request', headers=teacher_hdr, json={
+                'kind': 'comment',
+                'message': 'Прошу перенести занятия во вторник на первую пару.',
+            })
+            self.assertEqual(r.status_code, 200)
+
+        # 1. Verify admin (700001) received detailed message
+        admin_notes = [txt for cid, txt in sent if cid == 700001 and 'Новое сообщение заведующему' in txt]
+        self.assertTrue(len(admin_notes) > 0)
+        self.assertIn('Бояров Артем Владимирович', admin_notes[0])
+        self.assertIn('Прошу перенести занятия', admin_notes[0])
+
+        # 2. Verify teacher (700002) also received confirmation
+        teacher_notes = [txt for cid, txt in sent if cid == 700002 and 'Новое сообщение заведующему' in txt]
+        self.assertTrue(len(teacher_notes) > 0)
+
+        # 3. Admin views inbox
+        inbox_res = self.client.get('/api/tma/inbox', headers=admin_hdr).get_json()
+        self.assertTrue(inbox_res['ok'])
+        items = inbox_res['items']
+        comment_item = next(i for i in items if i['request_type'] == 'comment' and 'перенести занятия' in i['message'])
+        self.assertEqual(comment_item['status'], 'pending')
+
+        # 4. Admin marks comment as read (not approve / reject!)
+        sent.clear()
+        with patch('services.bot_notify.send_telegram_message', side_effect=fake_send):
+            resolve_res = self.client.post(f'/api/tma/inbox/{comment_item["id"]}', headers=admin_hdr, json={
+                'status': 'read',
+            }).get_json()
+            self.assertTrue(resolve_res['ok'])
+
+        # Verify teacher received notification that head of department read the message
+        teacher_read_notes = [txt for cid, txt in sent if cid == 700002 and 'ознакомился с вашим сообщением' in txt]
+        self.assertTrue(len(teacher_read_notes) > 0)
+        self.assertIn('перенести занятия', teacher_read_notes[0])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -3,6 +3,7 @@ import html
 import json
 import logging
 import os
+import re
 import threading
 import urllib.error
 import urllib.request
@@ -32,8 +33,15 @@ def telegram_api_call(method, payload, timeout=6):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as err:
+        try:
+            err_body = err.read().decode('utf-8')
+            log.warning('Telegram API %s HTTP %s: %s', method, err.code, err_body)
+        except Exception:
+            log.warning('Telegram API %s HTTP %s', method, err.code)
+        return None
     except (urllib.error.URLError, TimeoutError, ValueError, OSError) as err:
-        log.debug('Telegram API %s failed: %s', method, err)
+        log.warning('Telegram API %s failed: %s', method, err)
         return None
 
 
@@ -69,7 +77,16 @@ def _post_send_message(chat_id, text, reply_markup=None):
         payload['reply_markup'] = reply_markup
     elif (config.WEB_APP_URL or '').startswith('https://'):
         payload['reply_markup'] = webapp_inline_markup()
-    telegram_api_call('sendMessage', payload, timeout=5)
+    res = telegram_api_call('sendMessage', payload, timeout=5)
+    if not res or not res.get('ok'):
+        # Fallback without HTML formatting to ensure message delivery if HTML tags failed
+        plain_text = re.sub(r'<[^>]+>', '', text)
+        plain_payload = {
+            'chat_id': int(chat_id),
+            'text': html.unescape(plain_text),
+            'disable_web_page_preview': True,
+        }
+        telegram_api_call('sendMessage', plain_payload, timeout=5)
 
 
 def send_telegram_message(chat_id, text):
@@ -152,6 +169,17 @@ def notify_action(actor_user, text, target_teacher_ids=None, include_admins=True
     chat_ids = set()
     if actor_user and actor_user.get('telegram_id'):
         chat_ids.add(int(actor_user['telegram_id']))
+
+    # Also capture Telegram caller ID from active Flask request initData (e.g. testing in Mini App)
+    try:
+        from flask import has_request_context, request
+        if has_request_context():
+            from services.tma_auth import parse_init_data
+            init = parse_init_data(request.headers.get('X-Telegram-Init-Data', ''))
+            if init and init.get('user', {}).get('id'):
+                chat_ids.add(int(init['user']['id']))
+    except Exception:
+        pass
 
     conn = get_db()
     if include_admins:

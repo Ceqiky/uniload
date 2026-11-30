@@ -235,6 +235,14 @@
             comp_empty_hint: 'Компетенции не указаны. Нажмите «Редактировать», чтобы добавить дисциплины и навыки.',
             rate_fixed_hint: 'Ставка и норма нагрузки устанавливаются кафедрой',
             profile_saved: 'Профиль сохранён',
+            comment_mark_read: 'Прочитано',
+            comment_status_new: 'Новое сообщение',
+            comment_status_read: 'Прочитано',
+            comment_open_tg: 'Написать в Telegram',
+            comment_badge: 'Сообщение',
+            my_notes_title: 'Мои обращения к заведующему',
+            note_status_pending: 'Отправлено',
+            note_status_read: 'Ознакомлен(а)',
             unlinked_title: 'Вход по приглашению',
             unlinked_desc: 'Вставьте персональную ссылку или код от заведующего кафедрой:',
             invite_ph: 'inv_…',
@@ -451,6 +459,14 @@
             comp_empty_hint: 'Құзыреттер көрсетілмеген. Пәндерді қосу үшін «Өңдеу» батырмасын басыңыз.',
             rate_fixed_hint: 'Мөлшерлеме мен жүктеме нормасын кафедра белгілейді',
             profile_saved: 'Профиль сақталды',
+            comment_mark_read: 'Оқылды',
+            comment_status_new: 'Жаңа хабарлама',
+            comment_status_read: 'Оқылды',
+            comment_open_tg: 'Telegram-ға жазу',
+            comment_badge: 'Хабарлама',
+            my_notes_title: 'Меңгерушіге өтініштер',
+            note_status_pending: 'Жіберілді',
+            note_status_read: 'Танысты',
             unlinked_title: 'Шақыру бойынша кіру',
             unlinked_desc: 'Кафедра меңгерушісі берген сілтемені немесе кодты енгізіңіз:',
             invite_ph: 'inv_…',
@@ -1089,22 +1105,64 @@
         if (!state.inboxItems) { loadInbox(); return `<div class="empty-state">…</div>`; }
         if (!state.inboxItems.length) return `<div class="empty-state">${esc(tr('inbox_empty'))}</div>`;
         return state.inboxItems.map((r) => {
-            const stLbl = r.status === 'approved' ? tr('status_approved')
-                : (r.status === 'rejected' ? tr('status_rejected') : tr('status_pending'));
-            const pillCls = r.status === 'approved' ? 'pill-ok' : (r.status === 'rejected' ? 'pill-free' : 'pill-vac');
+            const isComment = r.request_type === 'comment';
+            let stLbl, pillCls;
+            if (isComment) {
+                if (r.status === 'read' || r.status === 'approved') {
+                    stLbl = tr('comment_status_read');
+                    pillCls = 'pill-ok';
+                } else if (r.status === 'rejected') {
+                    stLbl = tr('status_rejected');
+                    pillCls = 'pill-free';
+                } else {
+                    stLbl = tr('comment_status_new');
+                    pillCls = 'pill-vac';
+                }
+            } else {
+                stLbl = r.status === 'approved' ? tr('status_approved')
+                    : (r.status === 'rejected' ? tr('status_rejected') : tr('status_pending'));
+                pillCls = r.status === 'approved' ? 'pill-ok' : (r.status === 'rejected' ? 'pill-free' : 'pill-vac');
+            }
+
+            const tgBtn = r.username ? `
+                <a class="btn btn-ghost btn-sm" style="flex:1;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;" href="https://t.me/${esc(r.username)}" target="_blank">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>
+                    <span>${esc(tr('comment_open_tg'))}</span>
+                </a>` : '';
+
+            let actionsHtml = '';
+            if (r.status === 'pending') {
+                if (isComment) {
+                    actionsHtml = `
+                    <div style="display:flex;gap:8px;margin-top:10px;">
+                        <button class="btn btn-soft btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="read">
+                            ✓ ${esc(tr('comment_mark_read'))}
+                        </button>
+                        ${tgBtn}
+                    </div>`;
+                } else {
+                    actionsHtml = `
+                    <div style="display:flex;gap:8px;margin-top:10px;">
+                        <button class="btn btn-ok btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="approved">${esc(tr('req_approve'))}</button>
+                        <button class="btn btn-danger btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="rejected">${esc(tr('req_reject'))}</button>
+                    </div>`;
+                }
+            } else if (isComment && tgBtn) {
+                actionsHtml = `<div style="display:flex;gap:8px;margin-top:10px;">${tgBtn}</div>`;
+            }
+
             return `
             <article class="card">
                 <div class="stream-head">
-                    <div class="t-md">${esc(r.short_name)}</div>
+                    <div class="t-md fw-6">
+                        ${esc(r.short_name)}
+                        ${isComment ? `<span class="t-xs muted" style="font-weight:normal;"> · ${esc(tr('comment_badge'))}</span>` : ''}
+                    </div>
                     <span class="pill ${pillCls}">${esc(stLbl)}</span>
                 </div>
                 ${r.discipline ? `<div class="t-xs muted" style="margin-top:3px;">${esc(r.discipline)} (${esc(r.groups || '')})</div>` : ''}
-                <div class="t-sm" style="margin-top:6px;">${esc(r.message)}</div>
-                ${r.status === 'pending' ? `
-                <div style="display:flex;gap:8px;margin-top:10px;">
-                    <button class="btn btn-ok btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="approved">${esc(tr('req_approve'))}</button>
-                    <button class="btn btn-danger btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="rejected">${esc(tr('req_reject'))}</button>
-                </div>` : ''}
+                <div class="t-sm" style="margin-top:6px;background:rgba(255,255,255,0.03);padding:8px 10px;border-radius:8px;">${esc(r.message)}</div>
+                ${actionsHtml}
             </article>`;
         }).join('');
     }
@@ -1179,6 +1237,23 @@
                 </div>
             </article>`).join('');
 
+        const myRequests = (h.requests || []).filter((x) => x.request_type === 'comment');
+        const myRequestsHtml = myRequests.length ? `
+            <div class="section-bar" style="margin-top:14px;"><span>${esc(tr('my_notes_title'))}</span></div>
+            ${myRequests.slice(0, 5).map((r) => {
+                const isRead = r.status === 'read' || r.status === 'approved';
+                const st = isRead ? tr('note_status_read') : tr('note_status_pending');
+                const pillCls = isRead ? 'pill-ok' : 'pill-vac';
+                return `
+                <div class="card" style="padding:10px 12px;margin-bottom:8px;">
+                    <div class="row-between" style="margin-bottom:4px;">
+                        <span class="t-xs muted">${esc(r.created_at || '')}</span>
+                        <span class="pill ${pillCls}">${esc(st)}</span>
+                    </div>
+                    <div class="t-sm">${esc(r.message)}</div>
+                </div>`;
+            }).join('')}` : '';
+
         return profileHero + `
         <div class="hero-card num">
             <div class="row-between">
@@ -1218,7 +1293,8 @@
             <button class="btn btn-ghost" data-action="preview-form2" data-id="${t.id}">${esc(tr('open_f2_a4'))}</button>
         </div>
         <div class="section-bar"><span>${esc(tr('my_courses'))}: ${h.streams.length}</span></div>
-        ${courses || `<div class="empty-state">${esc(tr('teacher_no_streams'))}</div>`}`;
+        ${courses || `<div class="empty-state">${esc(tr('teacher_no_streams'))}</div>`}
+        ${myRequestsHtml}`;
     }
 
     function renderUnlinkedScreen() {
