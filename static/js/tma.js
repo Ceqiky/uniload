@@ -717,6 +717,22 @@
         return `<span class="${cls}">${esc(getInitials(displayName))}</span>`;
     }
 
+    function renderLangSwitch(cls = '') {
+        const cur = state.lang === 'kk' ? 'kk' : 'ru';
+        return `
+        <div class="seg-lang ${cls}" role="group" aria-label="Language" data-active="${cur}">
+            <span class="seg-lang-thumb"></span>
+            <button type="button" data-lang="ru" class="${cur === 'ru' ? 'active' : ''}">
+                <span class="lang-flag">🇷🇺</span>
+                <span class="lang-code">RU</span>
+            </button>
+            <button type="button" data-lang="kk" class="${cur === 'kk' ? 'active' : ''}">
+                <span class="lang-flag">🇰🇿</span>
+                <span class="lang-code">KZ</span>
+            </button>
+        </div>`;
+    }
+
     function renderProfileHero() {
         if (!state.user) return '';
         const tgUser = tg?.initDataUnsafe?.user;
@@ -744,10 +760,7 @@
             <div class="profile-settings">
                 <div class="setting-row">
                     <span class="muted">${esc(tr('lang_lbl'))}</span>
-                    <div class="seg-lang" role="group" aria-label="Language">
-                        <button type="button" data-lang="ru" class="${state.lang === 'ru' ? 'active' : ''}">RU</button>
-                        <button type="button" data-lang="kk" class="${state.lang === 'kk' ? 'active' : ''}">KZ</button>
-                    </div>
+                    ${renderLangSwitch()}
                 </div>
                 ${isAdmin ? `
                 <div class="setting-row" style="cursor:pointer;" data-action="open-dept-sheet">
@@ -1468,10 +1481,7 @@
                 <div class="onb-brand">UniLoad</div>
                 <div class="onb-subtitle">${esc(tr('onb_subtitle'))}</div>
             </div>
-            <div class="seg-lang" role="group" aria-label="Language">
-                <button type="button" data-lang="ru" class="${state.lang === 'ru' ? 'active' : ''}">RU</button>
-                <button type="button" data-lang="kk" class="${state.lang === 'kk' ? 'active' : ''}">KZ</button>
-            </div>
+            ${renderLangSwitch()}
         </div>
         <div class="segmented" style="margin-bottom:18px;">
             <button type="button" class="${roleTab === 'teacher' ? 'active' : ''}" data-action="onb-tab" data-val="teacher">
@@ -2463,10 +2473,26 @@
     document.addEventListener('click', async (e) => {
         const langBtn = e.target.closest('[data-lang]');
         if (langBtn) {
+            const targetLang = langBtn.dataset.lang;
+            if (targetLang === state.lang) return;
             haptic.select();
-            const d = await api('/api/tma/lang', { method: 'POST', body: { lang: langBtn.dataset.lang } });
-            state.inboxItems = null;
-            applyBootstrap(d);
+            document.querySelectorAll('.seg-lang').forEach((seg) => {
+                seg.setAttribute('data-active', targetLang);
+                seg.querySelectorAll('button').forEach((b) => {
+                    b.classList.toggle('active', b.dataset.lang === targetLang);
+                });
+            });
+            state.lang = targetLang;
+            try { localStorage.setItem('uniload_lang', targetLang); } catch (_) {}
+            setTimeout(async () => {
+                try {
+                    const d = await api('/api/tma/lang', { method: 'POST', body: { lang: targetLang } });
+                    state.inboxItems = null;
+                    applyBootstrap(d);
+                } catch (_) {
+                    renderAll();
+                }
+            }, 180);
             return;
         }
 
