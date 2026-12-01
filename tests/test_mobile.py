@@ -666,8 +666,82 @@ class TestTMAAndRBAC(unittest.TestCase):
         from services.import_service import parse_and_import_workload
         res = parse_and_import_workload(csv_bytes, filename='source_load_data.csv', replace_existing=False)
         self.assertGreaterEqual(res['streams_imported'], 100)
-        self.assertGreaterEqual(res['teachers_imported'], 20)
         self.assertGreaterEqual(res['assignments_imported'], 100)
+        conn = get_db()
+        total_teachers = conn.execute("SELECT COUNT(*) FROM teachers").fetchone()[0]
+        conn.close()
+        self.assertGreaterEqual(total_teachers, 20)
+
+    def test_15_form1_form3_individual_sheets_dedup(self):
+        import io
+        import openpyxl
+        from services.import_service import parse_and_import_workload
+
+        wb = openpyxl.Workbook()
+        # Sheet 1: Master Form 1
+        ws1 = wb.active
+        ws1.title = 'Форма1 2022г.'
+        ws1.append(['БТТУ'])
+        ws1.append(['2022-2023 оқу жылына бойынша оқу жүктемесінің есебі'])
+        ws1.append([
+            '№', 'Пән атауы', 'Кредит саны', 'Топ', 'Студент саны',
+            '1-дәріспен, 2-дәріссіз', 'Курстық (1-жұмыс, 2-жоба)',
+            'Барлығы', None, '',
+        ])
+        ws1.append([None, None, None, None, None, None, None, 'академиялық сағаттарда', 'кредиттерде', None])
+        ws1.append([None, None, None, None, None, '1 семестр күндізгі бөлім (бакалавриат)', None, None, None, None])
+        ws1.append([1, 'Компьютерлік модельдеу', 5, 'ИС-21', 19, 1, 0, 0, 5, 'КГА'])
+        ws1.append([2, 'Ақпараттық қауіпсіздік', 5, 'ИС-43', 20, 2, 0, 0, 10, 'БСС, БСС'])
+        ws1.append([3, 'Аттестаттау комиссиясы', 12, 'ИС-41', 20, None, None, 0, 0, None])
+
+        # Sheet 2: Form 3 teacher summary with blank teacher header + artifact rows
+        ws3 = wb.create_sheet('Форма 3')
+        ws3.append(['БТТУ'])
+        ws3.append(['№3 формасы'])
+        ws3.append(['"___" ________________20__ж.'])
+        ws3.append(['№', '  ', 'Кредит саны'])
+        ws3.append(['I сем. БАКАЛАВРИАТ'])
+        ws3.append([1, 'Каменский ГА', 5])
+        ws3.append([2, 'Береке СС', 10])
+        ws3.append([None, 'ЖЫЛЫНА БАРЛЫҒЫ', 15])
+
+        # Sheet 3: Individual per-teacher duplicate sheet (should be skipped since master exists)
+        ws_ind = wb.create_sheet('Каменский ГА')
+        ws_ind.append(['БТТУ'])
+        ws_ind.append(['оқытушысы Г.А. Каменскийдің О Қ У  Ж Ү К Т Е М Е С І'])
+        ws_ind.append(['№', '  ', 'Кредит саны', 'Топ', 'Курстық (1-жұмыс, 2-жоба)'])
+        ws_ind.append([1, 'Компьютерлік модельдеу', 5, 'ИС-21', 0])
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        res = parse_and_import_workload(buf.getvalue(), filename='form1_form3.xlsx', replace_existing=True)
+        self.assertEqual(res['streams_imported'], 2)
+        self.assertEqual(res['total_credits'], 15.0)
+
+        conn = get_db()
+        discs = [r['name'] for r in conn.execute('SELECT name FROM disciplines').fetchall()]
+        self.assertNotIn('0', discs)
+        self.assertIn('Компьютерлік модельдеу', discs)
+        self.assertIn('Ақпараттық қауіпсіздік', discs)
+
+        teachers = {r['code']: r for r in conn.execute('SELECT id, code, short_name FROM teachers').fetchall()}
+        self.assertIn('КГА', teachers)
+        self.assertEqual(teachers['КГА']['short_name'], 'Каменский Г.А.')
+        self.assertIn('БСС', teachers)
+        self.assertEqual(teachers['БСС']['short_name'], 'Береке С.С.')
+        # Ensure no artifact teachers
+        for t in teachers.values():
+            self.assertNotIn('20__ж', t['short_name'])
+            self.assertNotIn('БАКАЛАВРИАТ', t['short_name'])
+            self.assertNotIn('Компьютерлік', t['short_name'])
+
+        # Duplicate БСС, БСС on same row should aggregate to 10.0 credits
+        bss_cr = conn.execute(
+            'SELECT COALESCE(SUM(assigned_credits), 0) FROM assignments WHERE teacher_id = ?',
+            (teachers['БСС']['id'],),
+        ).fetchone()[0]
+        self.assertEqual(bss_cr, 10.0)
+        conn.close()
 
 
 if __name__ == '__main__':

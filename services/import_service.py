@@ -26,8 +26,8 @@ from services.workload_ops import (
 
 HEADER_ALIASES = {
     'discipline': [
-        'наименование дисциплины', 'дисциплина', 'предмет', 'курс',
-        'пәннің атауы', 'пән атауы', 'пән', 'discipline', 'subject', 'course', 'name',
+        'наименование дисциплины', 'дисциплина', 'предмет',
+        'пәннің атауы', 'пән атауы', 'пән', 'discipline', 'subject', 'course', 'name', 'курс',
     ],
     'groups': [
         'учебный поток / группа', 'учебный поток', 'группа', 'группы', 'поток', 'шифр группы',
@@ -37,21 +37,24 @@ HEADER_ALIASES = {
         'семестр', 'сем', 'sem', 'semester', 'кезең',
     ],
     'credits': [
-        'кредиты', 'кредит', 'кред', 'объем кредитов', 'кредит көлемі', 'ects', 'credits', 'cr',
+        'кредиты', 'кредит саны', 'кредит', 'кред', 'объем кредитов', 'кредит көлемі', 'ects', 'credits', 'cr',
     ],
     'hours': [
-        'академ. часы', 'академические часы', 'часы', 'всего часов', 'объем часов',
+        'академиялық сағаттарда', 'академ. часы', 'академические часы', 'часы', 'всего часов', 'объем часов',
         'сағаттар көлемі', 'сағат', 'hours', 'hr',
     ],
     'kind': [
         'тип занятий', 'вид занятий', 'занятия', 'форма занятий', 'вид нагрузки',
+        '1-дәріспен', '2-дәріссіз', '1-с лекцией', '2-без лекции', 'дәріспен', 'с лекцией',
         'сабақ түрі', 'type', 'kind',
     ],
     'level': [
         'ступень', 'уровень', 'деңгей', 'level', 'degree',
+        'бакалавриат-0', 'магистратура-1', 'докторантура-2',
     ],
     'students': [
-        'кол-во студентов', 'количество студентов', 'студенты', 'контингент', 'студенттер саны', 'students',
+        'кол-во студентов', 'количество студентов', 'студенттер саны', 'студент, магистрант, докторант саны',
+        'студенты', 'контингент', 'students',
     ],
     'teacher': [
         'преподаватель', 'фио преподавателя', 'фио ппс', 'фио', 'ппс', 'лектор',
@@ -70,15 +73,90 @@ HEADER_ALIASES = {
         'назначено кредитов', 'бекітілген кредит', 'распределено', 'assigned',
     ],
     'total_credits': [
-        'барлығы', 'всего кредитов', 'барлығы кредит', 'всего', 'total', 'барлығы кредиттерде',
+        'кредиттерде', 'в кредитах', 'всего кредитов', 'барлығы кредит', 'барлығы кредиттерде',
+        'барлығы', 'всего', 'total',
     ],
 }
+
+# Words that indicate a row/cell is a section header, total, date placeholder, or non-teacher text
+_NON_TEACHER_WORDS = (
+    'семестр', 'сем.', 'бакалавр', 'магистр', 'докторант', 'қорытынды',
+    'барлығы', 'итого', 'всего', 'төлеу', 'жылға', 'сағат', 'кредит',
+    'форма', 'бтту', 'бекітемін', 'келісілді', 'жүктеме', 'технология',
+    'модельдеу', 'жүйелер', 'бағдарламалау', 'ақпарат', 'деректер',
+    'қосымша', 'тораптар', 'сәулет', 'тәжірибе', 'комиссия', 'сын-пікір',
+    '#ref', 'оқу жылы', 'мектеп',
+)
+
+# Exact aliases that are only matched as whole header text (never substring)
+_EXACT_ONLY_ALIASES = {'курс', 'сағат', 'часы', 'name', 'total', 'барлығы', 'всего'}
 
 
 def _split_teachers(raw):
     """Splits multiple teachers or abbreviations separated by comma, slash, or period between codes."""
-    s = re.sub(r'([А-ЯЁӘҒҚҢӨҰҮҺІA-Z]{2,4})\.\s*([А-ЯЁӘҒҚҢӨҰҮҺІA-Z]{2,4})', r'\1, \2', str(raw or ''))
+    s = str(raw or '')
+    s = re.sub(r'([А-ЯЁӘҒҚҢӨҰҮҺІA-Z]{2,4})\.\s*([А-ЯЁӘҒҚҢӨҰҮҺІA-Z]{2,4})', r'\1, \2', s)
     return [t.strip() for t in re.split(r'[,/]', s) if t.strip()]
+
+
+def _is_valid_teacher_candidate(val):
+    """Returns True if val looks like a real teacher name, FIO, code (e.g. КГА), or vacancy (ВАК1)."""
+    s = re.sub(r'\s+', ' ', str(val or '').strip())
+    if not s or len(s) < 2 or len(s) > 60:
+        return False
+    low = s.lower()
+    if any(ch in s for ch in ('_', '"', '«', '»', '=', '#', '(', ')', ':', ';')):
+        return False
+    if any(w in low for w in _NON_TEACHER_WORDS) and low != 'магистранты':
+        return False
+    # Vacancy / pool markers
+    if re.match(r'^(вак|vak)\s*\d*$', low) or low in ('магистранты', 'почасовик', 'почасовики'):
+        return True
+    # Reject strings with digits (except vacancy codes handled above)
+    if re.search(r'\d', s):
+        return False
+    # Uppercase 2-5 letter code(s)
+    if re.match(r'^[А-ЯЁӘҒҚҢӨҰҮҺІA-Z]{2,5}(\s*[\,\.\/]\s*[А-ЯЁӘҒҚҢӨҰҮҺІA-Z]{2,5})*$', s):
+        return True
+    # Standard FIO: 2-4 capitalized words
+    words = s.split()
+    if 2 <= len(words) <= 4 and all(re.match(r'^[А-ЯЁӘҒҚҢӨҰҮҺІA-Z][а-яёәғқңөұүһіa-zА-ЯЁӘҒҚҢӨҰҮҺІA-Z\.\-]*$', w) for w in words):
+        return True
+    return False
+
+
+def _parse_teacher_identity(raw_name):
+    """Normalizes a teacher name or code into (clean_full_name, short_name, code_hint, is_vacancy, is_pool)."""
+    s = re.sub(r'\s+', ' ', str(raw_name or '').strip())
+    low = s.lower()
+
+    # Vacancies & pools
+    m_vac = re.match(r'^(?:вак|vak)\s*(\d*)$', low)
+    if m_vac:
+        num = m_vac.group(1)
+        code = f'ВАК{num}' if num else 'ВАК'
+        label = f'ВАК {num}' if num else 'ВАК'
+        return label, label, code, True, False
+    if low in ('магистранты', 'почасовик', 'почасовики'):
+        cap = s.capitalize()
+        return cap, cap, 'МАГ' if 'маг' in low else 'ПОЧ', True, True
+
+    # Pure 2-5 uppercase code (e.g. КГА, БАС)
+    if re.match(r'^[А-ЯЁӘҒҚҢӨҰҮҺІA-Z]{2,5}$', s):
+        return s, s, s.upper(), False, False
+
+    # Format "Фамилия ИО" (e.g. "Бояров БМ" -> "Бояров Б.М.", code "ББМ")
+    m_fio_compact = re.match(r'^([А-ЯЁӘҒҚҢӨҰҮҺІA-Z][а-яёәғқңөұүһіa-z\-]+)\s+([А-ЯЁӘҒҚҢӨҰҮҺІA-Z])\.?\s*([А-ЯЁӘҒҚҢӨҰҮҺІA-Z])\.?$', s)
+    if m_fio_compact:
+        fam, i1, i2 = m_fio_compact.group(1), m_fio_compact.group(2), m_fio_compact.group(3)
+        formatted = f'{fam} {i1}.{i2}.'
+        code = f'{fam[0].upper()}{i1.upper()}{i2.upper()}'
+        return formatted, formatted, code, False, False
+
+    short = _make_short_name(s)
+    words = [w for w in re.findall(r'[А-ЯЁӘІҢҒҮҰҚӨҺA-Za-z]+', s) if w]
+    code = ''.join(w[0].upper() for w in words[:3]) or 'ПРП'
+    return s, short, code, False, False
 
 
 def _detect_teacher_column(raw_rows, header_idx, col_map, conn=None):
@@ -89,12 +167,9 @@ def _detect_teacher_column(raw_rows, header_idx, col_map, conn=None):
         return col_map.get('teacher')
 
     start_idx = max(0, header_idx + 1)
-    sample_rows = raw_rows[start_idx:start_idx + 45]
+    sample_rows = raw_rows[start_idx:start_idx + 60]
     if not sample_rows:
         return None
-
-    code_re = re.compile(r'^[А-ЯЁӘҒҚҢӨҰҮҺІA-Z]{2,4}(\s*[\,\.\/]\s*[А-ЯЁӘҒҚҢӨҰҮҺІA-Z]{2,4})*$')
-    teacher_name_re = re.compile(r'^[А-ЯЁӘҒҚҢӨҰҮҺІ][а-яёәғқңөұүһіA-Za-zА-ЯЁӘҒҚҢӨҰҮҺІ\s\.\,\-]+$')
 
     known_codes = set()
     if conn:
@@ -120,14 +195,13 @@ def _detect_teacher_column(raw_rows, header_idx, col_map, conn=None):
             if c_idx < len(r) and str(r[c_idx]).strip():
                 val = str(r[c_idx]).strip()
                 non_empty += 1
-                val_lower = val.lower()
-                is_known = any(k in val_lower for k in known_codes) if known_codes else False
-                is_code = bool(code_re.match(val))
-                is_name = (' ' in val or '.' in val) and bool(teacher_name_re.match(val))
-                if is_known or is_code or is_name:
+                parts = _split_teachers(val)
+                if parts and all(_is_valid_teacher_candidate(p) for p in parts):
+                    matches += 1
+                elif known_codes and any(k == val.lower() for k in known_codes):
                     matches += 1
 
-        if non_empty >= 4 and matches / non_empty >= 0.30 and matches > best_score:
+        if (non_empty >= 2 and matches / non_empty >= 0.45 or non_empty == 1 and matches == 1) and matches > best_score:
             best_score = matches
             best_col = c_idx
 
@@ -141,22 +215,63 @@ def _norm_header(cell):
     return s
 
 
-def _match_columns(header_row):
-    """Maps canonical field name -> column index from a header row."""
+def _match_columns(header_row, sub_rows=None):
+    """Maps canonical field name -> column index from a header row (and optional sub-header rows)."""
     mapping = {}
     normed = [_norm_header(c) for c in header_row]
+    sub_normed = []
+    if sub_rows:
+        for sr in sub_rows:
+            sub_normed.append([_norm_header(c) for c in sr])
 
-    # Exact / substring match in priority order
+    def _col_sub_texts(idx):
+        texts = []
+        for sr in sub_normed:
+            if idx < len(sr) and sr[idx]:
+                texts.append(sr[idx])
+        return texts
+
+    # Pass 1: Look in sub-header rows for specific markers like 'кредиттерде' / 'академиялық сағаттарда'
+    if sub_normed:
+        for idx in range(max((len(sr) for sr in sub_normed), default=len(normed))):
+            subs = _col_sub_texts(idx)
+            for st in subs:
+                if any(k in st for k in ('кредиттерде', 'в кредитах')):
+                    mapping['total_credits'] = idx
+                elif any(k in st for k in ('академиялық сағаттарда', 'академ. час', 'в часах')) and 'hours' not in mapping:
+                    mapping['hours'] = idx
+
+    # Pass 2: Match main header row in priority order
     for field, aliases in HEADER_ALIASES.items():
+        if field in mapping:
+            continue
         for idx, col_text in enumerate(normed):
             if not col_text or idx in mapping.values():
                 continue
+            # Never match 'сағатпен төлеу' (hourly pay section) as academic hours
+            if field == 'hours' and 'сағатпен төлеу' in col_text:
+                continue
             for alias in aliases:
-                if col_text == alias or (len(alias) >= 4 and alias in col_text):
+                if col_text == alias:
+                    mapping[field] = idx
+                    break
+                if alias not in _EXACT_ONLY_ALIASES and len(alias) >= 4 and alias in col_text:
+                    # For 'total_credits' avoid matching 'барлығы' if sub-header says hours
+                    if field == 'total_credits':
+                        subs = _col_sub_texts(idx)
+                        if any('сағат' in st or 'час' in st for st in subs):
+                            continue
                     mapping[field] = idx
                     break
             if field in mapping:
                 break
+
+    # Special case: Individual / Kazakhstan Form 1 sheets where col 0 is '№' and col 1 has empty header ''
+    # while col 2 is credits and col 3 is groups
+    if 'discipline' not in mapping and len(normed) >= 4:
+        if normed[0] in ('№', 'n', 'no', '#') and not normed[1] and ('credits' in mapping or 'groups' in mapping):
+            mapping['discipline'] = 1
+
     return mapping
 
 
@@ -239,19 +354,25 @@ def _parse_semester(val):
 
 
 def _parse_kind(val):
-    if not val:
+    if val is None or val == '':
         return 1
     s = str(val).strip().lower()
+    if s == '2' or s.startswith('2-') or 'дәріссіз' in s or 'без лекции' in s:
+        return 0
+    if s == '1' or s.startswith('1-') or 'дәріспен' in s or 'с лекцией' in s:
+        return 1
     if any(w in s for w in ('лаб', 'практ', 'семин', 'спз', 'зерт', 'lab', 'prac')):
         return 0
     return 1
 
 
 def _parse_level(val):
-    if not val:
+    if val is None or val == '':
         return 0
     s = str(val).strip().lower()
-    if any(w in s for w in ('маг', 'mag', 'master', 'phd', 'докт')):
+    if s == '2' or any(w in s for w in ('докт', 'phd')):
+        return 2
+    if s == '1' or any(w in s for w in ('маг', 'mag', 'master')):
         return 1
     return 0
 
@@ -262,7 +383,7 @@ def _is_unassigned_teacher(name):
     s = str(name).strip().lower()
     if s in ('-', '—', 'нет', 'no', 'none', '0', 'null', ''):
         return True
-    if any(w in s for w in ('свободно', 'не назнач', 'бос', 'тағайындалмаған', 'unassigned', 'вакансия', 'почасов')):
+    if any(w in s for w in ('свободно', 'не назнач', 'бос', 'тағайындалмаған', 'unassigned')):
         return True
     return False
 
@@ -312,12 +433,102 @@ def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
         assignments_created = 0
         total_credits = 0.0
 
-        last_valid_col_map = None
+        # Pass 0: Analyze all sheets to detect master workload sheets, teacher summary sheets (Form 3),
+        # and individual per-teacher duplicate sheets, and build a code -> full_name directory.
+        sheet_infos = []
+        teacher_code_map = {}  # UPPER(code) -> formatted full name (e.g. 'КГА' -> 'Каменский Г.А.')
+        teacher_names_found = []
 
         for sheet in sheets:
-            sheet_name = sheet['name']
             raw_rows = sheet['rows']
             if not raw_rows:
+                continue
+            top_text = ' '.join(
+                str(c).strip() for r in raw_rows[:12] for c in r if str(c).strip()
+            ).lower()
+            top_compact = re.sub(r'\s+', '', top_text)
+
+            is_form3 = (
+                'форма 3' in sheet['name'].lower()
+                or '№3форма' in top_compact
+                or 'оқытушыларыныңарасындағы' in top_compact
+                or 'распределениеучебнойнагрузкимеждупреподавателями' in top_compact
+            )
+            is_individual_teacher = (
+                not is_form3
+                and (
+                    'оқытушысы' in top_text
+                    or 'оқужүктемесі' in top_compact
+                    or 'индивидуальнаянагрузка' in top_compact
+                )
+                and 'бойыншаоқужүктемесініңесебі' not in top_compact
+            )
+
+            # Find best header row within first 15 rows using up to 2 sub-header rows
+            col_map = {}
+            header_idx = -1
+            for idx, row in enumerate(raw_rows[:15]):
+                sub_rows = raw_rows[idx + 1:idx + 3]
+                candidate = _match_columns(row, sub_rows=sub_rows)
+                if len(candidate) > len(col_map) and ('discipline' in candidate or 'teacher' in candidate):
+                    col_map = candidate
+                    header_idx = idx
+
+            sheet_infos.append({
+                'name': sheet['name'],
+                'rows': raw_rows,
+                'is_form3': is_form3,
+                'is_individual': is_individual_teacher,
+                'col_map': col_map,
+                'header_idx': header_idx,
+            })
+
+            # Harvest teacher full names from Form 3 or individual sheet names
+            if is_form3:
+                t_idx = col_map.get('teacher')
+                if t_idx is None:
+                    t_idx = _detect_teacher_column(raw_rows, max(0, header_idx), col_map, conn)
+                if t_idx is None:
+                    t_idx = 1
+                start_r = (header_idx + 1) if header_idx >= 0 else 0
+                for r in raw_rows[start_r:]:
+                    if t_idx < len(r) and str(r[t_idx]).strip():
+                        cand_t = str(r[t_idx]).strip()
+                        if _is_valid_teacher_candidate(cand_t):
+                            full_n, short_n, code_h, is_vac, is_pool = _parse_teacher_identity(cand_t)
+                            if code_h and not is_vac:
+                                teacher_code_map.setdefault(code_h, full_n)
+                            teacher_names_found.append(cand_t)
+            elif is_individual_teacher:
+                sname = sheet['name'].strip()
+                if _is_valid_teacher_candidate(sname):
+                    full_n, short_n, code_h, is_vac, is_pool = _parse_teacher_identity(sname)
+                    if code_h and not is_vac:
+                        teacher_code_map.setdefault(code_h, full_n)
+
+        has_master_sheet = any(
+            not info['is_form3'] and not info['is_individual']
+            and 'discipline' in info['col_map']
+            and ('groups' in info['col_map'] or 'credits' in info['col_map'])
+            for info in sheet_infos
+        )
+
+        # Pre-register valid teachers from Form 3 directory so unassigned staff/vacancies exist
+        for t_raw_dir in teacher_names_found:
+            _, is_new_t = _ensure_teacher_and_user(conn, t_raw_dir, norm=norm, code_map=teacher_code_map)
+            if is_new_t:
+                teachers_created += 1
+
+        last_valid_col_map = None
+
+        for info in sheet_infos:
+            sheet_name = info['name']
+            raw_rows = info['rows']
+
+            # Skip Form 3 (already harvested) and per-teacher duplicate sheets when master sheet is present
+            if info['is_form3']:
+                continue
+            if has_master_sheet and info['is_individual']:
                 continue
 
             # Infer default semester / level from sheet name (e.g. "2 сем", "Магистратура")
@@ -325,24 +536,24 @@ def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
             default_sem = 2 if any(w in s_name_lower for w in ('2 сем', 'сем 2', '2-сем', 'весен', 'spring', 'ii сем')) else 1
             default_level = 1 if any(w in s_name_lower for w in ('маг', 'mag', 'master', 'phd', 'докт')) else 0
 
-            # Find best header row within first 15 rows of this sheet
-            col_map = {}
-            header_idx = -1
-            for idx, row in enumerate(raw_rows[:15]):
-                candidate = _match_columns(row)
-                if len(candidate) > len(col_map) and ('discipline' in candidate or 'teacher' in candidate):
-                    col_map = candidate
-                    header_idx = idx
+            col_map = dict(info['col_map'])
+            header_idx = info['header_idx']
 
             if col_map:
                 last_valid_col_map = col_map
-                data_rows = raw_rows[header_idx + 1:]
+                # Skip sub-header rows right below main header if they contain only column sub-labels
+                skip_sub = 0
+                for sub_r in raw_rows[header_idx + 1:header_idx + 3]:
+                    sub_txt = ' '.join(str(c).strip().lower() for c in sub_r if str(c).strip())
+                    if any(k in sub_txt for k in ('академиялық сағаттарда', 'кредиттерде', 'педагогикалық тәжірибе')):
+                        skip_sub += 1
+                    else:
+                        break
+                data_rows = raw_rows[header_idx + 1 + skip_sub:]
             elif last_valid_col_map and len(raw_rows[0]) >= max(last_valid_col_map.values(), default=0) + 1:
-                # Reuse column layout from previous sheet if header was absent
-                col_map = last_valid_col_map
+                col_map = dict(last_valid_col_map)
                 data_rows = raw_rows
             else:
-                # Positional fallback if only 1 sheet or matches standard shape
                 sample_len = len(raw_rows[0]) if raw_rows else 0
                 if sample_len >= 2:
                     col_map = {'discipline': 0, 'groups': 1}
@@ -354,7 +565,6 @@ def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
                         col_map['teacher'] = 4
                     data_rows = raw_rows
                 else:
-                    # Skip decorative or summary sheets
                     continue
 
             # Auto-detect unlabelled teacher column by cell patterns
@@ -399,29 +609,38 @@ def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
 
                 disc_name = get_cell(row, 'discipline')
                 teacher_raw = get_cell(row, 'teacher')
+                if not teacher_raw and info['is_individual'] and _is_valid_teacher_candidate(sheet_name):
+                    teacher_raw = sheet_name
 
                 # Skip summary/total/header artifact rows
-                if disc_name and any(w in disc_name.lower() for w in ('итого:', 'итого ', 'всего:', 'барлығы', 'total', 'бтту', 'бекітемін', 'оқу жылына')):
+                if disc_name and any(w in disc_name.lower() for w in (
+                    'итого:', 'итого ', 'всего:', 'барлығы', 'total', 'бтту', 'бекітемін',
+                    'оқу жылына', 'қорытынды', 'жылға ', 'бойынша барлығы',
+                )):
                     continue
 
                 # Forward-fill discipline for merged cells across multi-stream blocks
                 if disc_name:
                     last_disc_name = disc_name
-                elif last_disc_name and (get_cell(row, 'groups') or get_cell(row, 'credits')):
+                elif last_disc_name and (get_cell(row, 'groups') or get_cell(row, 'credits') or get_cell(row, 'total_credits')):
                     disc_name = last_disc_name
 
                 # Case 1: Teacher-only directory sheet (no discipline column or empty discipline)
                 if not disc_name and teacher_raw and not _is_unassigned_teacher(teacher_raw):
                     for t_name in _split_teachers(teacher_raw):
-                        _ensure_teacher_and_user(
+                        if not _is_valid_teacher_candidate(t_name):
+                            continue
+                        _, is_new_t = _ensure_teacher_and_user(
                             conn,
                             t_name,
                             rate_val=_parse_float(get_cell(row, 'rate'), 1.0),
                             pos_raw=get_cell(row, 'position'),
                             deg_raw=get_cell(row, 'degree'),
                             norm=norm,
+                            code_map=teacher_code_map,
                         )
-                        teachers_created += 1
+                        if is_new_t:
+                            teachers_created += 1
                     continue
 
                 if not disc_name:
@@ -436,7 +655,12 @@ def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
                 students = int(_parse_float(get_cell(row, 'students'), 25) or 25)
 
                 credits = _parse_float(get_cell(row, 'credits'), 0.0)
-                tot_cr = _parse_float(get_cell(row, 'total_credits'), 0.0)
+                tot_cr_raw = get_cell(row, 'total_credits')
+                has_tot_cr = ('total_credits' in col_map and tot_cr_raw != '')
+                tot_cr = _parse_float(tot_cr_raw, 0.0) if has_tot_cr else 0.0
+                if has_tot_cr and tot_cr == 0.0 and not teacher_raw:
+                    # Skip 0-credit commission/review rows in Form 1
+                    continue
                 if tot_cr > 0:
                     credits = tot_cr
                 hours = _parse_float(get_cell(row, 'hours'), 0.0)
@@ -480,35 +704,41 @@ def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
                     streams_imported += 1
                     total_credits += credits
 
-                # Assign teacher(s) if present
+                # Assign teacher(s) if present (aggregate duplicate codes on the same row, e.g. "БСС, БСС")
                 if teacher_raw and not _is_unassigned_teacher(teacher_raw):
-                    raw_teachers = _split_teachers(teacher_raw)
-                    share_cr = round(credits / len(raw_teachers), 1) if raw_teachers else credits
-                    for t_item in raw_teachers:
-                        tid, is_new_t = _ensure_teacher_and_user(
-                            conn,
-                            t_item,
-                            rate_val=_parse_float(get_cell(row, 'rate'), 1.0),
-                            pos_raw=get_cell(row, 'position'),
-                            deg_raw=get_cell(row, 'degree'),
-                            norm=norm,
-                        )
-                        if is_new_t:
-                            teachers_created += 1
-
-                        existing_a = conn.execute(
-                            "SELECT id FROM assignments WHERE load_item_id = ? AND teacher_id = ?",
-                            (item_id, tid),
-                        ).fetchone()
-                        if not existing_a:
-                            role_ru = 'Лектор и практик' if kind else 'Преподаватель практики'
-                            role_kk = 'Дәріскер және практик' if kind else 'Практика оқытушысы'
-                            conn.execute(
-                                """INSERT INTO assignments (load_item_id, teacher_id, assigned_credits, assigned_hours, role, role_ru, role_kk, status)
-                                   VALUES (?, ?, ?, ?, ?, ?, ?, 'Утверждено')""",
-                                (item_id, tid, share_cr, round(share_cr * 30.0, 1), role_ru, role_ru, role_kk),
+                    raw_teachers = [t for t in _split_teachers(teacher_raw) if _is_valid_teacher_candidate(t)]
+                    if raw_teachers:
+                        share_cr = round(credits / len(raw_teachers), 2)
+                        tid_shares = {}
+                        for t_item in raw_teachers:
+                            tid, is_new_t = _ensure_teacher_and_user(
+                                conn,
+                                t_item,
+                                rate_val=_parse_float(get_cell(row, 'rate'), 1.0),
+                                pos_raw=get_cell(row, 'position'),
+                                deg_raw=get_cell(row, 'degree'),
+                                norm=norm,
+                                code_map=teacher_code_map,
                             )
-                            assignments_created += 1
+                            if is_new_t:
+                                teachers_created += 1
+                            tid_shares[tid] = tid_shares.get(tid, 0.0) + share_cr
+
+                        for tid, t_share in tid_shares.items():
+                            t_share_r = round(t_share, 1)
+                            existing_a = conn.execute(
+                                "SELECT id FROM assignments WHERE load_item_id = ? AND teacher_id = ?",
+                                (item_id, tid),
+                            ).fetchone()
+                            if not existing_a:
+                                role_ru = 'Лектор и практик' if kind else 'Преподаватель практики'
+                                role_kk = 'Дәріскер және практик' if kind else 'Практика оқытушысы'
+                                conn.execute(
+                                    """INSERT INTO assignments (load_item_id, teacher_id, assigned_credits, assigned_hours, role, role_ru, role_kk, status)
+                                       VALUES (?, ?, ?, ?, ?, ?, ?, 'Утверждено')""",
+                                    (item_id, tid, t_share_r, round(t_share_r * 30.0, 1), role_ru, role_ru, role_kk),
+                                )
+                                assignments_created += 1
 
         if streams_imported == 0 and teachers_created == 0:
             raise OpError('import_no_columns')
@@ -529,25 +759,36 @@ def parse_and_import_workload(file_bytes, filename='', replace_existing=False):
     }
 
 
-def _ensure_teacher_and_user(conn, raw_name, rate_val=1.0, pos_raw='', deg_raw='', norm=65.0):
+def _ensure_teacher_and_user(conn, raw_name, rate_val=1.0, pos_raw='', deg_raw='', norm=65.0, code_map=None):
     """Finds or creates a teacher card and corresponding user account with an invite link."""
-    clean_name = re.sub(r'\s+', ' ', str(raw_name).strip())
-    short_name = _make_short_name(clean_name)
+    clean_name, short_name, code_hint, is_vacancy, is_pool = _parse_teacher_identity(raw_name)
+
+    # Resolve 2-5 letter code to full name from Form 3 directory if available
+    if code_map and code_hint in code_map and clean_name == code_hint:
+        resolved = code_map[code_hint]
+        clean_name, short_name, _, _, _ = _parse_teacher_identity(resolved)
 
     row = conn.execute(
-        "SELECT id FROM teachers WHERE LOWER(short_name) = LOWER(?) OR LOWER(full_name) = LOWER(?)",
-        (short_name, clean_name),
+        """SELECT id, short_name FROM teachers
+           WHERE UPPER(COALESCE(code, '')) = UPPER(?)
+              OR LOWER(short_name) = LOWER(?)
+              OR LOWER(full_name) = LOWER(?)""",
+        (code_hint, short_name, clean_name),
     ).fetchone()
     if row:
         tid = row['id']
+        short_name = row['short_name'] or short_name
         is_new = False
     else:
         rate = max(0.1, min(2.0, round(float(rate_val or 1.0), 2)))
         pos_ru, pos_kk = POSITIONS_BI.get(pos_raw, (pos_raw or 'Старший преподаватель', pos_raw or 'Аға оқытушы'))
         deg_ru, deg_kk = DEGREES_BI.get(deg_raw, (deg_raw or 'Магистр', deg_raw or 'Магистр'))
+        if is_vacancy:
+            pos_ru, pos_kk = ('Вакансия', 'Бос орын') if not is_pool else ('Почасовой фонд', 'Сағаттық қор')
+            deg_ru, deg_kk = ('—', '—')
         target = round(rate * norm, 1)
 
-        code = _unique_code(conn, '', clean_name, False)
+        code = _unique_code(conn, code_hint, clean_name, is_vacancy)
 
         target_sem1 = round(target / 2.0, 1)
         target_sem2 = round(target - target_sem1, 1)
@@ -555,18 +796,20 @@ def _ensure_teacher_and_user(conn, raw_name, rate_val=1.0, pos_raw='', deg_raw='
             """INSERT INTO teachers
                (code, full_name, short_name, position, position_ru, position_kk,
                 degree, degree_ru, degree_kk, rate, target_credits_sem1, target_credits_sem2, target_credits_year, is_vacancy)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
-            (code, clean_name, short_name, pos_ru, pos_ru, pos_kk, deg_ru, deg_ru, deg_kk, rate, target_sem1, target_sem2, target),
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (code, clean_name, short_name, pos_ru, pos_ru, pos_kk, deg_ru, deg_ru, deg_kk,
+             rate, target_sem1, target_sem2, target, 1 if is_vacancy else 0),
         )
         tid = cur.lastrowid
         is_new = True
 
-    u_row = conn.execute("SELECT id FROM users WHERE teacher_id = ?", (tid,)).fetchone()
-    if not u_row:
-        conn.execute(
-            "INSERT INTO users (full_name, role, teacher_id, invite_code) VALUES (?, 'teacher', ?, ?)",
-            (short_name, tid, new_invite_code()),
-        )
+    if not is_vacancy:
+        u_row = conn.execute("SELECT id FROM users WHERE teacher_id = ?", (tid,)).fetchone()
+        if not u_row:
+            conn.execute(
+                "INSERT INTO users (full_name, role, teacher_id, invite_code) VALUES (?, 'teacher', ?, ?)",
+                (short_name, tid, new_invite_code()),
+            )
     return tid, is_new
 
 
