@@ -113,6 +113,9 @@
             bulk_deselect_vis: 'Снять выбор',
             bulk_selected_cnt: 'Выбрано',
             bulk_assign_btn: 'Назначить',
+            unassign_btn: 'Снять',
+            cancel_btn: 'Отмена',
+            unassigned_ok: 'Снято',
             lec_badge: 'Лек + Пр',
             lab_badge: 'Лаб / Пр',
             mag_badge: 'Маг',
@@ -384,6 +387,9 @@
             bulk_deselect_vis: 'Таңдауды алу',
             bulk_selected_cnt: 'Таңдалды',
             bulk_assign_btn: 'Бекіту',
+            unassign_btn: 'Шешу',
+            cancel_btn: 'Бас тарту',
+            unassigned_ok: 'Шешілді',
             lec_badge: 'Дәріс + Тәж',
             lab_badge: 'Зерт / Тәж',
             mag_badge: 'Маг',
@@ -633,9 +639,12 @@
         teacherFilter: 'all',
         search: '',
         bulkMode: false,
+        bulkScope: null,
         bulkIds: new Set(),
         sheetOpen: false,
         sheetCtx: null,
+        sheetStack: [],
+        savedAppScroll: null,
         a4Open: false,
         a4PdfUrl: '',
         a4PdfName: '',
@@ -915,10 +924,11 @@
 
         const checkSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`;
         const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const inStreamBulk = state.bulkMode && state.bulkScope === 'streams';
         const allVisSelected = list.length > 0 && list.every((s) => state.bulkIds.has(s.id));
 
         let topStrip = '';
-        if (canAssign && state.bulkMode) {
+        if (canAssign && inStreamBulk) {
             const selCnt = state.bulkIds.size;
             topStrip = `<div class="section-bar bulk-bar-top">
                 <div class="section-left">
@@ -949,12 +959,13 @@
 
         const semOrder = [...new Set(list.map((s) => s.semester))].sort((a, b) => a - b);
         const showGroupHeaders = semOrder.length > 1;
+        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
 
         const renderStreamCard = (s) => {
-            const sel = state.bulkIds.has(s.id);
+            const sel = inStreamBulk && state.bulkIds.has(s.id);
             let allocHtml = '';
             if (!s.allocations.length) {
-                allocHtml = `<span class="pill pill-free"><span class="dot dot-err"></span>${esc(tr('unassigned'))} · ${fmt(s.credits)} ${esc(tr('cr'))}</span>${canAssign && !state.bulkMode ? `<span class="assign-cta">+ ${esc(tr('assign_1tap'))}</span>` : ''}`;
+                allocHtml = `<span class="pill pill-free"><span class="dot dot-err"></span>${esc(tr('unassigned'))} · ${fmt(s.credits)} ${esc(tr('cr'))}</span>${canAssign && !inStreamBulk ? `<span class="assign-cta">+ ${esc(tr('assign_1tap'))}</span>` : ''}`;
             } else {
                 const shown = s.allocations.slice(0, 2);
                 const hiddenCnt = s.allocations.length - shown.length;
@@ -971,23 +982,30 @@
                 }
             }
             return `
-            <article class="card ${canAssign ? 'tap' : ''} ${sel ? 'selected' : ''}" data-action="open-stream" data-id="${s.id}">
-                <div class="stream-row">
-                    ${state.bulkMode ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
-                    <div class="stream-body">
-                        <div class="stream-head">
-                            <div class="stream-title">${esc(s.discipline)}</div>
-                            <span class="pill ${s.with_lecture ? 'pill-lec' : 'pill-lab'}">${esc(s.with_lecture ? tr('lec_badge') : tr('lab_badge'))}</span>
-                        </div>
-                        <div class="stream-groups">${esc(s.groups)}</div>
-                        <div class="meta-line num">
-                            <span><strong>${fmt(s.credits)}</strong> ${esc(tr('cr'))} · ${s.hours} ${esc(tr('hr'))}</span>
-                            ${!showGroupHeaders ? `<span>· ${s.semester} ${esc(tr('sem'))}</span>` : ''}
-                            ${s.level >= 1 ? `<span class="pill pill-mag">${esc(tr('mag_badge'))}</span>` : ''}
-                        </div>
-                        <div class="alloc-footer">
-                            <div class="alloc-chips">${allocHtml}</div>
-                            ${canAssign && !state.bulkMode ? `<span class="ios-chev">›</span>` : ''}
+            <article class="swipe-card ${sel ? 'selected' : ''}" data-sid="${s.id}">
+                ${canAssign ? `
+                <button type="button" class="swipe-del-btn" data-action="swipe-del-stream" data-id="${s.id}">
+                    ${trashSvg}
+                    <span>${esc(tr('delete_btn'))}</span>
+                </button>` : ''}
+                <div class="stream-cell ${canAssign ? 'tap' : ''}" ${canAssign ? 'data-swipeable="1" data-selectable="1" data-scope="streams"' : ''} data-action="open-stream" data-id="${s.id}">
+                    <div class="stream-row">
+                        ${inStreamBulk ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                        <div class="stream-body">
+                            <div class="stream-head">
+                                <div class="stream-title">${esc(s.discipline)}</div>
+                                <span class="pill ${s.with_lecture ? 'pill-lec' : 'pill-lab'}">${esc(s.with_lecture ? tr('lec_badge') : tr('lab_badge'))}</span>
+                            </div>
+                            <div class="stream-groups">${esc(s.groups)}</div>
+                            <div class="meta-line num">
+                                <span><strong>${fmt(s.credits)}</strong> ${esc(tr('cr'))} · ${s.hours} ${esc(tr('hr'))}</span>
+                                ${!showGroupHeaders ? `<span>· ${s.semester} ${esc(tr('sem'))}</span>` : ''}
+                                ${s.level >= 1 ? `<span class="pill pill-mag">${esc(tr('mag_badge'))}</span>` : ''}
+                            </div>
+                            <div class="alloc-footer">
+                                <div class="alloc-chips">${allocHtml}</div>
+                                ${canAssign && !inStreamBulk ? `<span class="ios-chev">›</span>` : ''}
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1019,6 +1037,7 @@
             return true;
         });
 
+        const inTeacherBulk = state.bulkMode && state.bulkScope === 'teachers';
         const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
         const topBar = `
             <div class="section-bar">
@@ -1031,6 +1050,7 @@
         const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
 
         return topBar + list.map((t) => {
+            const sel = inTeacherBulk && state.bulkIds.has(t.id);
             const color = t.is_vacancy ? 'var(--warn)'
                 : (t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)'));
             const badgeHtml = t.is_pool
@@ -1039,30 +1059,35 @@
                     ? `<span class="pill pill-vac">${esc(tr('vac_badge'))}</span>`
                     : '');
             return `
-            <article class="swipe-card" data-tid="${t.id}">
+            <article class="swipe-card ${sel ? 'selected' : ''}" data-tid="${t.id}">
                 ${canAssign ? `
-                <button class="swipe-del-btn" data-action="swipe-del-teacher" data-id="${t.id}">
+                <button type="button" class="swipe-del-btn" data-action="swipe-del-teacher" data-id="${t.id}">
                     ${trashSvg}
                     <span>${esc(tr('delete_btn'))}</span>
                 </button>` : ''}
-                <div class="teacher-cell" ${canAssign ? 'data-swipeable="1"' : ''} data-action="open-teacher" data-id="${t.id}">
-                    <div class="row-start">
-                        <div>
-                            <div class="t-md" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                                <span>${esc(t.short_name)}</span>
-                                ${badgeHtml}
+                <div class="teacher-cell" ${canAssign ? 'data-swipeable="1" data-selectable="1" data-scope="teachers"' : ''} data-action="open-teacher" data-id="${t.id}">
+                    <div class="stream-row">
+                        ${inTeacherBulk ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                        <div class="stream-body">
+                            <div class="row-start">
+                                <div>
+                                    <div class="t-md" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                        <span>${esc(t.short_name)}</span>
+                                        ${badgeHtml}
+                                    </div>
+                                    <div class="t-sm muted">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                                </div>
+                                <div style="text-align:right;" class="num">
+                                    <span class="t-md fw-7" style="color:${color};">${fmt(t.year)}</span>
+                                    <span class="t-xs muted"> / ${fmt(t.target)} ${esc(tr('cr'))}</span>
+                                </div>
                             </div>
-                            <div class="t-sm muted">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                            <div class="meter"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
+                            <div class="row-between t-xs muted num">
+                                <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
+                                <span class="fw-6" style="color:${color};">${t.percent}% (${t.free >= 0 ? '+' : ''}${fmt(t.free)}) ›</span>
+                            </div>
                         </div>
-                        <div style="text-align:right;" class="num">
-                            <span class="t-md fw-7" style="color:${color};">${fmt(t.year)}</span>
-                            <span class="t-xs muted"> / ${fmt(t.target)} ${esc(tr('cr'))}</span>
-                        </div>
-                    </div>
-                    <div class="meter"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
-                    <div class="row-between t-xs muted num">
-                        <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
-                        <span class="fw-6" style="color:${color};">${t.percent}% (${t.free >= 0 ? '+' : ''}${fmt(t.free)}) ›</span>
                     </div>
                 </div>
             </article>`;
@@ -1616,21 +1641,81 @@
             </button>`).join('');
     }
 
-    function renderBulkBar() {
-        const bar = document.getElementById('bulkActionBar');
-        if (!state.bulkMode || !state.bulkIds.size) {
-            bar.classList.remove('visible');
+    function enterBulkMode(scope, id) {
+        if (!state.perms.has('assign') || !scope || !id) return;
+        const numId = Number(id);
+        if (!numId) return;
+        if (!state.bulkMode || state.bulkScope !== scope) {
+            state.bulkMode = true;
+            state.bulkScope = scope;
+            state.bulkIds.clear();
+            state.bulkIds.add(numId);
+        } else if (state.bulkIds.has(numId)) {
+            state.bulkIds.delete(numId);
+            if (!state.bulkIds.size) {
+                state.bulkMode = false;
+                state.bulkScope = null;
+            }
+        } else {
+            state.bulkIds.add(numId);
+        }
+        if (scope === 'teacher-streams') {
+            renderSheet();
+            renderBulkBar();
+        } else {
+            renderAll();
+        }
+    }
+
+    function exitBulkMode(rerender = true) {
+        if (!state.bulkMode && !state.bulkScope && !state.bulkIds.size) return;
+        const prevScope = state.bulkScope;
+        state.bulkMode = false;
+        state.bulkScope = null;
+        state.bulkIds.clear();
+        if (!rerender) {
+            renderBulkBar();
             return;
         }
-        const selected = state.streams.filter((s) => state.bulkIds.has(s.id));
-        const sumCr = selected.reduce((a, s) => a + s.credits, 0);
+        if (prevScope === 'teacher-streams' && state.sheetOpen) {
+            renderSheet();
+            renderBulkBar();
+        } else {
+            renderAll();
+        }
+    }
+
+    function renderBulkBar() {
+        const bar = document.getElementById('bulkActionBar');
+        if (!state.bulkMode || !state.bulkScope || !state.bulkIds.size) {
+            bar.classList.remove('visible', 'over-sheet');
+            return;
+        }
+        const cnt = state.bulkIds.size;
+        const isSheetScope = state.bulkScope === 'teacher-streams';
+        bar.classList.toggle('over-sheet', isSheetScope);
+
+        let actionBtns = '';
+        if (state.bulkScope === 'streams') {
+            actionBtns = `
+                <button type="button" class="btn btn-primary btn-sm" data-action="open-bulk-sheet">${esc(tr('bulk_assign_btn'))}</button>
+                <button type="button" class="btn btn-danger btn-sm" data-action="bulk-delete-streams">${esc(tr('delete_btn'))}</button>`;
+        } else if (state.bulkScope === 'teachers') {
+            actionBtns = `
+                <button type="button" class="btn btn-danger btn-sm" data-action="bulk-delete-teachers">${esc(tr('delete_btn'))}</button>`;
+        } else if (state.bulkScope === 'teacher-streams') {
+            actionBtns = `
+                <button type="button" class="btn btn-danger btn-sm" data-action="bulk-unassign-streams">${esc(tr('unassign_btn'))}</button>`;
+        }
+
         bar.innerHTML = `
             <div class="num t-sm fw-6">
-                ${selected.length} · <span class="c-accent">${fmt(sumCr)} ${esc(tr('cr'))}</span>
+                ${esc(tr('bulk_selected_cnt'))} <span class="c-accent">${cnt}</span>
             </div>
-            <button class="btn btn-primary btn-sm" data-action="open-bulk-sheet">
-                ${esc(tr('bulk_assign_btn'))} →
-            </button>`;
+            <div class="bulk-bar-actions">
+                ${actionBtns}
+                <button type="button" class="btn btn-ghost btn-sm" data-action="cancel-bulk">${esc(tr('cancel_btn'))}</button>
+            </div>`;
         bar.classList.add('visible');
     }
 
@@ -1640,18 +1725,67 @@
     const sheetBody = document.getElementById('sheetBody');
     const a4ModalEl = document.getElementById('a4Modal');
 
+    function captureAppScroll() {
+        if (state.savedAppScroll === null) {
+            const scroller = document.getElementById('appScroll');
+            state.savedAppScroll = scroller ? scroller.scrollTop : 0;
+        }
+    }
+
+    function restoreAppScrollIfIdle() {
+        if (state.a4Open || state.sheetOpen || state.savedAppScroll === null) return;
+        const targetScroll = state.savedAppScroll;
+        state.savedAppScroll = null;
+        const scroller = document.getElementById('appScroll');
+        if (!scroller) return;
+        if (scroller.scrollTop !== targetScroll) scroller.scrollTop = targetScroll;
+        requestAnimationFrame(() => {
+            if (!state.a4Open && !state.sheetOpen && scroller.scrollTop !== targetScroll) {
+                scroller.scrollTop = targetScroll;
+            }
+        });
+    }
+
     function syncBackBtn() {
         if (!tg?.BackButton) return;
-        if (state.a4Open || state.sheetOpen) tg.BackButton.show();
+        if (state.a4Open || state.sheetOpen || state.sheetStack.length > 0) tg.BackButton.show();
         else tg.BackButton.hide();
     }
+
+    function closeTopOverlay() {
+        if (state.a4Open) {
+            closeA4Preview();
+            return true;
+        }
+        if (state.sheetOpen) {
+            closeSheet();
+            return true;
+        }
+        return false;
+    }
+
     tg?.BackButton?.onClick(() => {
-        if (state.a4Open) closeA4Preview();
-        else if (state.sheetOpen) closeSheet();
+        closeTopOverlay();
     });
 
-    function openSheet(ctx) {
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && (state.a4Open || state.sheetOpen)) {
+            e.preventDefault();
+            closeTopOverlay();
+        }
+    });
+
+    function openSheet(ctx, opts = {}) {
         tg?.disableVerticalSwipes?.();
+        if (!state.sheetOpen && !state.a4Open) {
+            captureAppScroll();
+        }
+        if (state.sheetOpen && state.sheetCtx && !opts.replace) {
+            state.sheetStack.push({
+                ctx: state.sheetCtx,
+                scrollTop: sheetBody ? sheetBody.scrollTop : 0,
+            });
+        }
         state.sheetCtx = ctx;
         state.sheetOpen = true;
         if (sheetBody) sheetBody.scrollTop = 0;
@@ -1666,7 +1800,24 @@
         syncBackBtn();
     }
 
-    function closeSheet() {
+    function closeSheet(opts = {}) {
+        if (state.bulkScope === 'teacher-streams') exitBulkMode(false);
+        if (!opts.all && state.sheetStack.length > 0) {
+            const prev = state.sheetStack.pop();
+            state.sheetCtx = prev.ctx;
+            state.sheetOpen = true;
+            sheetEl.style.transition = '';
+            sheetEl.style.transform = '';
+            backdropEl.style.transition = '';
+            backdropEl.style.opacity = '';
+            _doRenderSheet(prev.ctx);
+            if (sheetBody) sheetBody.scrollTop = prev.scrollTop || 0;
+            backdropEl.classList.add('open');
+            sheetEl.classList.add('open');
+            syncBackBtn();
+            return true;
+        }
+        state.sheetStack = [];
         state.sheetOpen = false;
         state.sheetCtx = null;
         sheetEl.style.transition = '';
@@ -1676,6 +1827,36 @@
         backdropEl.classList.remove('open');
         sheetEl.classList.remove('open');
         syncBackBtn();
+        restoreAppScrollIfIdle();
+        return false;
+    }
+
+    async function refreshActiveSheet() {
+        if (!state.sheetOpen || !state.sheetCtx) return;
+        const ctx = state.sheetCtx;
+        try {
+            if (ctx.type === 'teacher' && ctx.teacher?.id) {
+                const d = await api(`/api/tma/teacher/${ctx.teacher.id}`);
+                if (state.sheetOpen && state.sheetCtx?.type === 'teacher' && state.sheetCtx.teacher?.id === ctx.teacher.id) {
+                    state.sheetCtx = { ...state.sheetCtx, teacher: d.teacher, streams: d.streams };
+                    renderSheet();
+                }
+            } else if (ctx.type === 'stream' && ctx.stream?.id) {
+                const d = await api(`/api/tma/stream/${ctx.stream.id}/candidates`);
+                if (state.sheetOpen && state.sheetCtx?.type === 'stream' && state.sheetCtx.stream?.id === ctx.stream.id) {
+                    state.sheetCtx = {
+                        ...state.sheetCtx,
+                        stream: d.stream,
+                        top: d.top,
+                        all: d.all,
+                        rows: d.stream.allocations.map((a) => ({ ...a })),
+                    };
+                    renderSheet();
+                }
+            }
+        } catch (e) {
+            // ignore transient refresh failure
+        }
     }
 
     // Non-passive touch drag-to-dismiss optimized for 60/120fps on iOS WKWebView (zero reflows)
@@ -1844,6 +2025,7 @@
 
     async function openA4Preview(sheetApiUrl, pdfUrl, pdfName, titleText) {
         const d = await api(sheetApiUrl);
+        if (!state.sheetOpen && !state.a4Open) captureAppScroll();
         state.a4Open = true;
         state.a4Zoom = 1;
         state.a4PdfUrl = pdfUrl;
@@ -1862,6 +2044,7 @@
         a4ModalEl.classList.remove('open');
         document.getElementById('a4Stage').innerHTML = '';
         syncBackBtn();
+        restoreAppScrollIfIdle();
     }
 
     function reasonText(r) {
@@ -2061,7 +2244,9 @@
         if (ctx.type === 'teacher') {
             const t = ctx.teacher;
             const canEdit = state.perms.has('assign');
+            const inPopupBulk = canEdit && state.bulkMode && state.bulkScope === 'teacher-streams';
             const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
+            const unassignSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
             sheetBody.innerHTML = `
                 <div class="row-start">
                     <div>
@@ -2082,14 +2267,27 @@
                 <button class="btn btn-ghost btn-block" style="margin-bottom:12px;" data-action="preview-form2" data-id="${t.id}">
                     ${esc(tr('open_f2_a4'))}
                 </button>
-                ${ctx.streams.map((s) => `
-                    <div class="cand-row" ${canEdit ? `data-action="jump-stream" data-id="${s.id}" style="cursor:pointer;"` : ''}>
-                        <div style="min-width:0;flex:1;">
-                            <div class="t-md">${esc(s.discipline)}</div>
-                            <div class="t-xs muted">${esc(s.groups)} · ${s.semester} ${esc(tr('sem'))}</div>
+                <div style="${inPopupBulk ? 'padding-bottom:68px;' : ''}">
+                ${ctx.streams.map((s) => {
+                    const sel = inPopupBulk && state.bulkIds.has(s.id);
+                    return `
+                    <article class="swipe-card sheet-swipe-card ${sel ? 'selected' : ''}" data-sid="${s.id}">
+                        ${canEdit ? `
+                        <button type="button" class="swipe-del-btn" data-action="swipe-unassign-stream" data-id="${s.id}" data-tid="${t.id}">
+                            ${unassignSvg}
+                            <span>${esc(tr('unassign_btn'))}</span>
+                        </button>` : ''}
+                        <div class="teacher-stream-cell" ${canEdit ? `data-swipeable="1" data-selectable="1" data-scope="teacher-streams" data-action="jump-stream" data-id="${s.id}" data-tid="${t.id}" style="cursor:pointer;"` : ''}>
+                            ${inPopupBulk ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                            <div style="min-width:0;flex:1;">
+                                <div class="t-md">${esc(s.discipline)}</div>
+                                <div class="t-xs muted">${esc(s.groups)} · ${s.semester} ${esc(tr('sem'))}</div>
+                            </div>
+                            <span class="pill pill-lec num">${fmt(s.my_credits)} ${esc(tr('cr'))}</span>
                         </div>
-                        <span class="pill pill-lec num">${fmt(s.my_credits)} ${esc(tr('cr'))}</span>
-                    </div>`).join('')}`;
+                    </article>`;
+                }).join('')}
+                </div>`;
             return;
         }
 
@@ -2559,6 +2757,7 @@
         try {
             if (act === 'switch-tab') {
                 haptic.select();
+                exitBulkMode(false);
                 state.tab = actEl.dataset.tab;
                 state.search = '';
                 renderAll();
@@ -2597,30 +2796,64 @@
                 haptic.select();
                 state.teacherFilter = actEl.dataset.val;
                 renderAll();
-            } else if (act === 'toggle-bulk') {
+            } else if (act === 'toggle-bulk' || act === 'cancel-bulk') {
                 haptic.tap();
-                state.bulkMode = !state.bulkMode;
-                state.bulkIds.clear();
-                renderAll();
+                exitBulkMode();
             } else if (act === 'bulk-select-visible') {
                 haptic.select();
                 const vis = filteredStreams();
                 const allSel = vis.every((s) => state.bulkIds.has(s.id));
                 vis.forEach((s) => { if (allSel) state.bulkIds.delete(s.id); else state.bulkIds.add(s.id); });
                 renderAll();
+            } else if (act === 'swipe-del-stream') {
+                haptic.tap('medium');
+                const d = await api(`/api/tma/streams/${actEl.dataset.id}`, { method: 'DELETE' });
+                haptic.ok();
+                applyBootstrap(d);
+                showToast(tr('deleted'));
+            } else if (act === 'bulk-delete-streams') {
+                const ids = [...state.bulkIds];
+                if (!ids.length) return;
+                haptic.tap('medium');
+                const d = await api('/api/tma/streams/bulk-delete', { method: 'POST', body: { item_ids: ids } });
+                haptic.ok();
+                exitBulkMode(false);
+                applyBootstrap(d);
+                showToast(tr('deleted'));
+            } else if (act === 'bulk-delete-teachers') {
+                const ids = [...state.bulkIds];
+                if (!ids.length) return;
+                haptic.tap('medium');
+                const d = await api('/api/tma/teachers/bulk-delete', { method: 'POST', body: { teacher_ids: ids } });
+                haptic.ok();
+                state.usersList = null;
+                exitBulkMode(false);
+                applyBootstrap(d);
+                showToast(tr('deleted'));
+            } else if (act === 'bulk-unassign-streams') {
+                const ids = [...state.bulkIds];
+                const tid = state.sheetCtx?.type === 'teacher' ? state.sheetCtx.teacher?.id : null;
+                if (!ids.length || !tid) return;
+                haptic.tap('medium');
+                const d = await api(`/api/tma/teachers/${tid}/unassign`, { method: 'POST', body: { item_ids: ids } });
+                haptic.ok();
+                exitBulkMode(false);
+                applyBootstrap(d);
+                await refreshActiveSheet();
+                showToast(tr('unassigned_ok'), d.undo);
             } else if (act === 'open-stream') {
                 if (state.lastLongPressAt && Date.now() - state.lastLongPressAt < 450) return;
+                if (state.lastSwipeAt && Date.now() - state.lastSwipeAt < 350) return;
+                if (actEl.classList.contains('swiped')) {
+                    actEl.classList.remove('swiped');
+                    actEl.closest('.swipe-card')?.classList.remove('swiped');
+                    actEl.style.transform = '';
+                    return;
+                }
                 const id = Number(actEl.dataset.id);
-                if (state.bulkMode) {
+                if (state.bulkMode && state.bulkScope === 'streams') {
                     haptic.select();
-                    if (state.bulkIds.has(id)) {
-                        state.bulkIds.delete(id);
-                        if (!state.bulkIds.size) state.bulkMode = false;
-                    } else {
-                        state.bulkIds.add(id);
-                    }
-                    renderMain();
-                    renderBulkBar();
+                    enterBulkMode('streams', id);
                     return;
                 }
                 if (!state.perms.has('assign')) return;
@@ -2688,8 +2921,9 @@
                 const url = f.id ? `/api/tma/streams/${f.id}` : '/api/tma/streams';
                 const d = await api(url, { method: 'POST', body: payload });
                 haptic.ok();
-                closeSheet();
+                const poppedToParent = closeSheet();
                 applyBootstrap(d);
+                if (poppedToParent) refreshActiveSheet();
                 showToast(tr('saved'));
             } else if (act === 'del-stream') {
                 if (actEl.dataset.armed !== '1') {
@@ -2701,7 +2935,7 @@
                 haptic.tap('medium');
                 const d = await api(`/api/tma/streams/${actEl.dataset.id}`, { method: 'DELETE' });
                 haptic.ok();
-                closeSheet();
+                closeSheet({ all: true });
                 applyBootstrap(d);
                 showToast(tr('deleted'));
             } else if (act === 'open-teacher-form') {
@@ -2928,8 +3162,9 @@
                 const d = await api(url, { method: 'POST', body: payload });
                 haptic.ok();
                 const wasSelf = ctx.isSelf;
-                closeSheet();
+                const poppedToParent = closeSheet();
                 applyBootstrap(d);
+                if (poppedToParent) refreshActiveSheet();
                 showToast(tr(wasSelf ? 'profile_saved' : 'saved'));
             } else if (act === 'logout-me') {
                 const confirmed = window.confirm(tr('logout_confirm_desc'));
@@ -2941,7 +3176,7 @@
                     // proceed even if offline
                 }
                 haptic.ok();
-                closeSheet();
+                closeSheet({ all: true });
                 state.authStatus = 'unlinked';
                 state.user = null;
                 state.perms = new Set();
@@ -2956,7 +3191,7 @@
                 haptic.tap('medium');
                 const d = await api(`/api/tma/teachers/${actEl.dataset.id}`, { method: 'DELETE' });
                 haptic.ok();
-                closeSheet();
+                closeSheet({ all: true });
                 applyBootstrap(d);
                 showToast(tr('deleted'));
             } else if (act === 'pick-user-role') {
@@ -3202,8 +3437,9 @@
                     body: { item_id: state.sheetCtx.stream.id, allocations: state.sheetCtx.rows },
                 });
                 haptic.ok();
-                closeSheet();
+                const poppedToParent = closeSheet();
                 applyBootstrap(d);
+                if (poppedToParent) refreshActiveSheet();
                 showToast(tr('saved'), d.undo);
             } else if (act === 'open-bulk-sheet') {
                 haptic.tap();
@@ -3215,12 +3451,12 @@
                     body: { item_ids: [...state.bulkIds], teacher_id: Number(actEl.dataset.tid), mode: 'smart' },
                 });
                 haptic.ok();
-                state.bulkIds.clear();
-                state.bulkMode = false;
+                exitBulkMode(false);
                 closeSheet();
                 applyBootstrap(d);
                 showToast(tr('saved'), d.undo);
             } else if (act === 'open-teacher') {
+                if (state.lastLongPressAt && Date.now() - state.lastLongPressAt < 450) return;
                 if (state.lastSwipeAt && Date.now() - state.lastSwipeAt < 350) return;
                 if (actEl.classList.contains('swiped')) {
                     actEl.classList.remove('swiped');
@@ -3228,8 +3464,14 @@
                     actEl.style.transform = '';
                     return;
                 }
+                const tid = Number(actEl.dataset.id);
+                if (state.bulkMode && state.bulkScope === 'teachers') {
+                    haptic.select();
+                    enterBulkMode('teachers', tid);
+                    return;
+                }
                 haptic.tap();
-                const d = await api(`/api/tma/teacher/${actEl.dataset.id}`);
+                const d = await api(`/api/tma/teacher/${tid}`);
                 openSheet({ type: 'teacher', teacher: d.teacher, streams: d.streams });
             } else if (act === 'swipe-del-teacher') {
                 haptic.tap('medium');
@@ -3238,8 +3480,31 @@
                 state.usersList = null;
                 applyBootstrap(d);
                 showToast(tr('deleted'));
+            } else if (act === 'swipe-unassign-stream') {
+                haptic.tap('medium');
+                const sid = Number(actEl.dataset.id);
+                const tid = Number(actEl.dataset.tid || state.sheetCtx?.teacher?.id);
+                if (!sid || !tid) return;
+                const d = await api(`/api/tma/teachers/${tid}/unassign`, { method: 'POST', body: { item_ids: [sid] } });
+                haptic.ok();
+                applyBootstrap(d);
+                await refreshActiveSheet();
+                showToast(tr('unassigned_ok'), d.undo);
             } else if (act === 'jump-stream') {
+                if (state.lastLongPressAt && Date.now() - state.lastLongPressAt < 450) return;
+                if (state.lastSwipeAt && Date.now() - state.lastSwipeAt < 350) return;
+                if (actEl.classList.contains('swiped')) {
+                    actEl.classList.remove('swiped');
+                    actEl.closest('.swipe-card')?.classList.remove('swiped');
+                    actEl.style.transform = '';
+                    return;
+                }
                 const id = Number(actEl.dataset.id);
+                if (state.bulkMode && state.bulkScope === 'teacher-streams') {
+                    haptic.select();
+                    enterBulkMode('teacher-streams', id);
+                    return;
+                }
                 const d = await api(`/api/tma/stream/${id}/candidates`);
                 openSheet({
                     type: 'stream',
@@ -3500,9 +3765,18 @@
         }, { passive: true });
     })();
 
-    // Horizontal swipe-left to reveal "Delete" on user & teacher cards (passive document scroll, non-blocking)
+    // Unified Gesture Engine: Horizontal Swipe-Left (Delete/Unassign) + Long-Press (450ms Multi-Select)
+    // Cancels both swipe and long-press if vertical movement |dy| > 8px so vertical scrolling is never blocked.
     (() => {
-        let cell = null, card = null, sx = 0, sy = 0, dx = 0, base = 0, lock = null, raf = 0;
+        const LONG_PRESS_MS = 450;
+        const SCROLL_CANCEL_PX = 8;
+
+        let cell = null, card = null, sx = 0, sy = 0, dx = 0, base = 0, lock = null, raf = 0, lpTimer = 0;
+
+        const clearLp = () => {
+            if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
+        };
+
         const closeAllSwiped = (exceptCell = null) => {
             document.querySelectorAll('.swipe-card.swiped, .swipe-card.swiping').forEach((c) => {
                 const uc = c.querySelector('[data-swipeable="1"]');
@@ -3517,20 +3791,60 @@
             });
         };
 
+        const triggerLongPress = (targetEl) => {
+            if (!targetEl || !state.perms.has('assign')) return;
+            const scope = targetEl.dataset.scope;
+            const id = Number(targetEl.dataset.id);
+            if (!scope || !id) return;
+            closeAllSwiped();
+            state.lastLongPressAt = Date.now();
+            tg?.HapticFeedback?.impactOccurred?.('medium');
+            enterBulkMode(scope, id);
+        };
+
         const renderSwipe = () => {
             raf = 0;
             if (!cell) return;
             cell.style.transform = `translate3d(${dx}px, 0, 0)`;
         };
 
+        const cleanupCellListeners = () => {
+            clearLp();
+            if (raf) { cancelAnimationFrame(raf); raf = 0; }
+            if (cell) {
+                cell.removeEventListener('touchmove', onCellTouchMove);
+                cell.removeEventListener('touchend', onCellTouchEnd);
+                cell.removeEventListener('touchcancel', onCellTouchEnd);
+            }
+            cell = null;
+            card = null;
+            lock = null;
+        };
+
         const onCellTouchMove = (e) => {
             if (!cell || !card) return;
             const mx = e.touches[0].clientX - sx;
             const my = e.touches[0].clientY - sy;
+
+            if (Math.abs(my) > SCROLL_CANCEL_PX) {
+                clearLp();
+                if (!lock) {
+                    lock = 'y';
+                    cleanupCellListeners();
+                    return;
+                }
+            }
+            if (Math.abs(mx) > SCROLL_CANCEL_PX) {
+                clearLp();
+            }
+
+            if (!cell.hasAttribute('data-swipeable') || state.bulkMode) return;
+
             if (!lock) {
                 if (Math.abs(mx) < 6 && Math.abs(my) < 6) return;
                 if (Math.abs(mx) > Math.abs(my) * 1.25 && (mx < 0 || base < 0)) {
                     lock = 'x';
+                    clearLp();
                     sx = e.touches[0].clientX;
                     cell.style.transition = 'none';
                     card.classList.add('swiping');
@@ -3547,39 +3861,33 @@
         };
 
         const onCellTouchEnd = () => {
+            clearLp();
             if (raf) { cancelAnimationFrame(raf); raf = 0; }
-            if (lock === 'x') state.lastSwipeAt = Date.now();
-            if (cell && card) {
-                cell.style.transition = '';
-                card.classList.remove('swiping');
-                if (dx < -34) {
-                    cell.classList.add('swiped');
-                    card.classList.add('swiped');
-                    cell.style.transform = 'translate3d(-82px, 0, 0)';
-                } else {
-                    cell.classList.remove('swiped');
-                    card.classList.remove('swiped');
-                    cell.style.transform = '';
+            if (lock === 'x') {
+                state.lastSwipeAt = Date.now();
+                if (cell && card) {
+                    cell.style.transition = '';
+                    card.classList.remove('swiping');
+                    if (dx < -34) {
+                        cell.classList.add('swiped');
+                        card.classList.add('swiped');
+                        cell.style.transform = 'translate3d(-82px, 0, 0)';
+                    } else {
+                        cell.classList.remove('swiped');
+                        card.classList.remove('swiped');
+                        cell.style.transform = '';
+                    }
                 }
             }
             cleanupCellListeners();
         };
 
-        const cleanupCellListeners = () => {
-            if (cell) {
-                cell.removeEventListener('touchmove', onCellTouchMove);
-                cell.removeEventListener('touchend', onCellTouchEnd);
-                cell.removeEventListener('touchcancel', onCellTouchEnd);
-            }
-            cell = null;
-            card = null;
-        };
-
         document.addEventListener('touchstart', (e) => {
-            const target = e.target.closest('[data-swipeable="1"]');
+            const target = e.target.closest('[data-swipeable="1"], [data-selectable="1"]');
             if (!e.target.closest('.swipe-del-btn')) closeAllSwiped(target);
             cleanupCellListeners();
             if (!target || e.target.closest('button')) return;
+
             cell = target;
             card = target.closest('.swipe-card');
             sx = e.touches[0].clientX;
@@ -3587,66 +3895,30 @@
             base = cell.classList.contains('swiped') ? -82 : 0;
             dx = base;
             lock = null;
-            cell.addEventListener('touchmove', onCellTouchMove, { passive: false });
-            cell.addEventListener('touchend', onCellTouchEnd, { passive: true });
-            cell.addEventListener('touchcancel', onCellTouchEnd, { passive: true });
-        }, { passive: true });
-    })();
 
-    // Long-press on a stream card enters bulk selection mode & selects that stream
-    (() => {
-        let lpTimer = 0, startX = 0, startY = 0;
-        const clearLp = () => {
-            if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
-        };
-        const activateBulkForCard = (card) => {
-            if (!card || !state.perms.has('assign')) return;
-            const id = Number(card.dataset.id);
-            if (!id) return;
-            state.lastLongPressAt = Date.now();
-            haptic.tap('heavy');
-            if (!state.bulkMode) {
-                state.bulkMode = true;
-                state.bulkIds.clear();
+            if (target.dataset.selectable === '1' && state.perms.has('assign')) {
+                const capturedTarget = target;
+                lpTimer = setTimeout(() => {
+                    lpTimer = 0;
+                    if (lock === 'x' || lock === 'y') return;
+                    cleanupCellListeners();
+                    triggerLongPress(capturedTarget);
+                }, LONG_PRESS_MS);
             }
-            if (state.bulkIds.has(id)) {
-                state.bulkIds.delete(id);
-                if (!state.bulkIds.size) state.bulkMode = false;
-            } else {
-                state.bulkIds.add(id);
+
+            if (card) {
+                cell.addEventListener('touchmove', onCellTouchMove, { passive: false });
+                cell.addEventListener('touchend', onCellTouchEnd, { passive: true });
+                cell.addEventListener('touchcancel', onCellTouchEnd, { passive: true });
             }
-            renderAll();
-        };
-
-        document.addEventListener('touchstart', (e) => {
-            clearLp();
-            if (!state.perms.has('assign')) return;
-            const card = e.target.closest('[data-action="open-stream"]');
-            if (!card || e.target.closest('button')) return;
-            startX = e.touches[0].clientX;
-            startY = e.touches[0].clientY;
-            lpTimer = setTimeout(() => {
-                lpTimer = 0;
-                activateBulkForCard(card);
-            }, 380);
         }, { passive: true });
-
-        document.addEventListener('touchmove', (e) => {
-            if (!lpTimer) return;
-            const dx = Math.abs(e.touches[0].clientX - startX);
-            const dy = Math.abs(e.touches[0].clientY - startY);
-            if (dx > 10 || dy > 10) clearLp();
-        }, { passive: true });
-
-        document.addEventListener('touchend', clearLp, { passive: true });
-        document.addEventListener('touchcancel', clearLp, { passive: true });
 
         document.addEventListener('contextmenu', (e) => {
-            const card = e.target.closest('[data-action="open-stream"]');
-            if (card && state.perms.has('assign')) {
+            const target = e.target.closest('[data-selectable="1"]');
+            if (target && state.perms.has('assign') && !e.target.closest('button')) {
                 e.preventDefault();
-                clearLp();
-                activateBulkForCard(card);
+                cleanupCellListeners();
+                triggerLongPress(target);
             }
         });
     })();

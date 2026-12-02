@@ -1011,3 +1011,97 @@ def delete_stream(item_id, actor):
         raise
     finally:
         conn.close()
+
+
+def bulk_delete_streams(item_ids, actor):
+    """Deletes multiple streams and orphaned disciplines in one atomic transaction."""
+    ids = [int(i) for i in dict.fromkeys(item_ids or [])]
+    if not ids:
+        raise OpError('nothing_selected')
+    conn = get_db()
+    try:
+        ph = ','.join('?' for _ in ids)
+        rows = conn.execute(f"SELECT id, discipline_id FROM load_items WHERE id IN ({ph})", ids).fetchall()
+        if not rows:
+            raise OpError('not_found')
+        found_ids = [r['id'] for r in rows]
+        dids = sorted({r['discipline_id'] for r in rows})
+        ph_f = ','.join('?' for _ in found_ids)
+        conn.execute(f"DELETE FROM assignments WHERE load_item_id IN ({ph_f})", found_ids)
+        conn.execute(f"DELETE FROM load_items WHERE id IN ({ph_f})", found_ids)
+        for did in dids:
+            rem = conn.execute("SELECT COUNT(*) FROM load_items WHERE discipline_id = ?", (did,)).fetchone()[0]
+            if rem == 0:
+                conn.execute("DELETE FROM disciplines WHERE id = ?", (did,))
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('STREAM_BULK_DEL', ?)",
+                     (f"{actor}: {len(found_ids)} items",))
+        conn.commit()
+        return len(found_ids)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def bulk_delete_teachers(teacher_ids, actor):
+    """Deletes multiple teachers atomically, preserving sole admin user."""
+    from services.user_service import count_admins
+    ids = [int(i) for i in dict.fromkeys(teacher_ids or [])]
+    if not ids:
+        raise OpError('nothing_selected')
+    conn = get_db()
+    try:
+        deleted = 0
+        for tid in ids:
+            t = conn.execute("SELECT id, short_name FROM teachers WHERE id = ?", (tid,)).fetchone()
+            if not t:
+                continue
+            admin_u = conn.execute(
+                "SELECT id FROM users WHERE teacher_id = ? AND role = 'admin'", (tid,)
+            ).fetchone()
+            if admin_u and count_admins(conn) <= 1:
+                conn.execute("UPDATE users SET teacher_id = NULL WHERE id = ?", (admin_u['id'],))
+            else:
+                conn.execute("DELETE FROM users WHERE teacher_id = ?", (tid,))
+            conn.execute("DELETE FROM assignments WHERE teacher_id = ?", (tid,))
+            conn.execute("DELETE FROM teachers WHERE id = ?", (tid,))
+            deleted += 1
+        if deleted == 0:
+            raise OpError('not_found')
+        conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TEACHER_BULK_DEL', ?)",
+                     (f"{actor}: {deleted} teachers",))
+        conn.commit()
+        return deleted
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def unassign_teacher_streams(teacher_id, item_ids, actor):
+    """Removes `teacher_id`'s assignments from one or more streams atomically. Returns undo snapshot."""
+    tid = int(teacher_id)
+    ids = [int(i) for i in dict.fromkeys(item_ids or [])]
+    if not ids:
+        raise OpError('nothing_selected')
+    conn = get_db()
+    try:
+        snap = _snapshot(conn, ids)
+        ph = ','.join('?' for _ in ids)
+        conn.execute(
+            f"DELETE FROM assignments WHERE teacher_id = ? AND load_item_id IN ({ph})",
+            [tid, *ids],
+        )
+        conn.execute(
+            "INSERT INTO audit_logs (action, details) VALUES ('TEACHER_UNASSIGN', ?)",
+            (f"{actor}: teacher {tid} <- {len(ids)} items",),
+        )
+        conn.commit()
+        return snap
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
