@@ -206,6 +206,34 @@
         el.classList.add('animate');
     }
 
+    function renderListSkeleton(count = 4, kind = 'stream') {
+        if (kind === 'user') {
+            return Array.from({ length: count }, () => `
+                <div class="sk-panel">
+                    <div class="sk-row">
+                        <div class="sk-box sk-circle" style="width:36px;height:36px;"></div>
+                        <div style="flex:1;min-width:0;">
+                            <div class="sk-box sk-line" style="width:54%;height:14px;margin-bottom:6px;"></div>
+                            <div class="sk-box sk-line" style="width:36%;height:11px;margin-bottom:0;"></div>
+                        </div>
+                        <div class="sk-box sk-pill" style="width:54px;height:28px;border-radius:9px;"></div>
+                    </div>
+                </div>`).join('');
+        }
+        return Array.from({ length: count }, (_, i) => `
+            <div class="sk-panel">
+                <div class="sk-row" style="margin-bottom:8px;">
+                    <div class="sk-box sk-line" style="width:${64 - (i % 3) * 8}%;height:16px;margin-bottom:0;"></div>
+                    <div class="sk-box sk-pill" style="width:46px;"></div>
+                </div>
+                <div class="sk-box sk-line" style="width:${46 + (i % 2) * 14}%;height:12px;margin-bottom:10px;"></div>
+                <div class="sk-row">
+                    <div class="sk-box sk-pill" style="width:110px;"></div>
+                    <div class="sk-box sk-pill" style="width:68px;"></div>
+                </div>
+            </div>`).join('');
+    }
+
     function applyListHtml(el, html, keyAttr) {
         const curLists = Array.from(el.querySelectorAll('[data-auto-animate]'));
         if (curLists.length) {
@@ -231,11 +259,12 @@
                 for (let i = 0; i < curLists.length; i++) {
                     if (!patchAnimatedList(curLists[i], nextLists[i], keyAttr)) { ok = false; break; }
                 }
-                if (ok) return;
+                if (ok) return true;
             }
         }
         el.innerHTML = html;
         attachAutoAnimate(el);
+        return false;
     }
 
     function applySegmentedTabHtml(el, html, segKey, bodyId) {
@@ -275,20 +304,15 @@
         const prevScroll = scroller ? scroller.scrollTop : 0;
         const el = document.getElementById('mainScreen');
         if (state.authStatus === 'loading') {
-            el.innerHTML = `<div style="padding-top:6px;">
-                <div class="sk-box sk-card"></div>
-                <div class="sk-box sk-card"></div>
-                <div class="sk-box sk-card"></div>
-                <div class="sk-box sk-card"></div>
-            </div>`;
+            el.innerHTML = `<div style="padding-top:6px;">${renderListSkeleton(4, 'stream')}</div>`;
             return;
         }
         if (state.authStatus === 'unlinked') { el.innerHTML = renderUnlinkedScreen(); syncSegThumbs(el, true); return; }
         if (state.authStatus !== 'ok') { el.innerHTML = renderDevLoginScreen(); return; }
         let patchedInPlace = false;
         if (!state.perms.has('view_all')) { el.innerHTML = renderTeacherHomeScreen(); }
-        else if (state.tab === 'streams') applyListHtml(el, renderStreamsView(), 'data-sid');
-        else if (state.tab === 'teachers') applyListHtml(el, renderTeachersView(), 'data-tid');
+        else if (state.tab === 'streams') patchedInPlace = applyListHtml(el, renderStreamsView(), 'data-sid');
+        else if (state.tab === 'teachers') patchedInPlace = applyListHtml(el, renderTeachersView(), 'data-tid');
         else if (state.tab === 'balance') patchedInPlace = applySegmentedTabHtml(el, renderBalanceView(), 'balance', 'balanceTabBody');
         else patchedInPlace = applySegmentedTabHtml(el, renderHubView(), 'hub', 'hubTabBody');
         if (scroller && prevScroll > 0) scroller.scrollTop = prevScroll;
@@ -297,6 +321,7 @@
         if (key !== lastViewKey) {
             lastViewKey = key;
             if (!patchedInPlace) playEntrance(el);
+            else el.classList.remove('animate');
         } else {
             el.classList.remove('animate');
         }
@@ -725,7 +750,7 @@
     }
 
     function renderInboxPane() {
-        if (!state.inboxItems) { loadInbox(); return `<div class="empty-state">…</div>`; }
+        if (!state.inboxItems) { loadInbox(); return renderListSkeleton(3, 'stream'); }
         if (!state.inboxItems.length) return `<div class="empty-state">${esc(tr('inbox_empty'))}</div>`;
         return state.inboxItems.map((r) => {
             const isComment = r.request_type === 'comment';
@@ -791,7 +816,7 @@
     }
 
     function renderAccessPane() {
-        if (!state.usersList) { loadUsers(); return `<div class="empty-state">…</div>`; }
+        if (!state.usersList) { loadUsers(); return renderListSkeleton(4, 'user'); }
         const plusSvg = icon('plus', 18, '', 2.3);
         const copySvg = icon('copy', 13, '', 2.1);
         const headBar = `
