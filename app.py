@@ -557,7 +557,14 @@ def report_form2_pdf(teacher_id):
 def _tma_asset_version():
     base = os.path.join(app.root_path, 'static')
     mtimes = []
-    for rel in ('css/tma.css', 'js/tma.js'):
+    for rel in (
+        'css/tma.css',
+        'js/tma/i18n.js',
+        'js/tma/views.js',
+        'js/tma/sheets.js',
+        'js/tma/gestures.js',
+        'js/tma/app.js',
+    ):
         p = os.path.join(base, rel)
         if os.path.exists(p):
             mtimes.append(int(os.path.getmtime(p)))

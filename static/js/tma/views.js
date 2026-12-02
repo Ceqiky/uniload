@@ -1,0 +1,1024 @@
+/* UniLoad TMA — View Renderers */
+(() => {
+    'use strict';
+    window.TMA = window.TMA || {};
+
+    window.TMA.initViews = function initViews(T) {
+        const { tg, state, tr, roleName, esc, fmt } = T;
+        const loadInbox = (...a) => T.loadInbox(...a);
+        const loadUsers = (...a) => T.loadUsers(...a);
+        const reasonText = (...a) => T.reasonText(...a);
+
+    function renderAll() {
+        renderHeader();
+        renderMain();
+        renderTabBar();
+        renderBulkBar();
+        // Sticky section headers sit right under the search/filter bar.
+        requestAnimationFrame(() => {
+            const tb = document.getElementById('appTopbar');
+            const h = tb && tb.style.display !== 'none' ? tb.offsetHeight : 0;
+            document.documentElement.style.setProperty('--topbar-h', `${h}px`);
+        });
+    }
+
+    function getInitials(name) {
+        const clean = (name || '').replace(/\s*\(.*?\)\s*/g, '').trim();
+        const parts = clean.split(/[\s.]+/).filter(Boolean);
+        if (!parts.length) return 'U';
+        if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+        return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+
+    function getMyAvatarHtml(cls = 'tab-avatar') {
+        const tgUser = tg?.initDataUnsafe?.user;
+        const photoUrl = tgUser?.photo_url;
+        const displayName = (state.user?.teacher_short_name || state.user?.full_name || tgUser?.first_name || 'U').replace(/\s*\(.*?\)\s*/g, '');
+        if (photoUrl) {
+            return `<img src="${esc(photoUrl)}" class="${cls}" alt="">`;
+        }
+        return `<span class="${cls}">${esc(getInitials(displayName))}</span>`;
+    }
+
+    function renderLangSwitch(cls = '') {
+        const cur = state.lang === 'kk' ? 'kk' : 'ru';
+        return `
+        <div class="seg-lang ${cls}" role="group" aria-label="Language" data-active="${cur}">
+            <span class="seg-lang-thumb"></span>
+            <button type="button" data-lang="ru" class="${cur === 'ru' ? 'active' : ''}">
+                <span class="lang-flag">🇷🇺</span>
+                <span class="lang-code">RU</span>
+            </button>
+            <button type="button" data-lang="kk" class="${cur === 'kk' ? 'active' : ''}">
+                <span class="lang-flag">🇰🇿</span>
+                <span class="lang-code">KZ</span>
+            </button>
+        </div>`;
+    }
+
+    function renderProfileHero() {
+        if (!state.user) return '';
+        const tgUser = tg?.initDataUnsafe?.user;
+        const rawName = (state.user.teacher_short_name || state.user.full_name || '').replace(/\s*\(.*?\)\s*/g, '');
+        const uname = state.user.username || tgUser?.username || '';
+        const isAdmin = state.user.role === 'admin';
+        const d = state.department || {};
+        const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
+        return `
+        <div class="profile-hero">
+            <div class="profile-top">
+                ${getMyAvatarHtml('avatar-lg')}
+                <div class="profile-meta">
+                    <div class="row-between">
+                        <div class="profile-name">${esc(rawName)}</div>
+                        <button type="button" class="sec-icon-btn profile-edit-btn" data-action="open-my-profile-edit" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>
+                    </div>
+                    <div class="profile-sub">
+                        <span class="pill pill-lec">${esc(roleName(state.user.role, true))}</span>
+                        ${uname ? `<span>@${esc(uname)}</span>` : ''}
+                        ${state.devCanSwitch ? `<button class="link-btn t-xs" id="identityPill">DEV ▾</button>` : ''}
+                    </div>
+                </div>
+            </div>
+            <div class="profile-settings">
+                <div class="setting-row">
+                    <span class="muted">${esc(tr('lang_lbl'))}</span>
+                    ${renderLangSwitch()}
+                </div>
+                ${isAdmin ? `
+                <div class="setting-row" style="cursor:pointer;" data-action="open-dept-sheet">
+                    <span class="muted">${esc(tr('dept_lbl'))}</span>
+                    <span class="c-accent fw-6 num">${esc(d.academic_year || '2022-2023')} · ${fmt(d.norm_credits || 65)} ${esc(tr('cr'))} ›</span>
+                </div>
+                <div class="setting-row" style="cursor:pointer;" data-action="open-import-sheet">
+                    <span class="muted">${esc(tr('import_row_lbl'))}</span>
+                    <span class="c-accent fw-6">${esc(tr('import_row_btn'))} ›</span>
+                </div>` : ''}
+                <div class="setting-row" style="cursor:pointer;" data-action="logout-me">
+                    <span class="muted">${esc(tr('logout_btn'))}</span>
+                    <span style="color:var(--err);font-weight:600;">${esc(tr('logout_action'))} ›</span>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    function renderHeader() {
+        const topbar = document.getElementById('appTopbar');
+        const toolbar = document.getElementById('topToolbar');
+        const showToolbar = state.authStatus === 'ok'
+            && state.perms.has('view_all')
+            && (state.tab === 'streams' || state.tab === 'teachers');
+        if (topbar) topbar.style.display = showToolbar ? 'block' : 'none';
+        if (toolbar) toolbar.style.display = showToolbar ? 'block' : 'none';
+        document.documentElement.style.setProperty('--screen-top-pad', showToolbar ? '0px' : 'var(--safe-top)');
+        if (!showToolbar) return;
+
+        const input = document.getElementById('searchInput');
+        input.placeholder = state.tab === 'streams' ? tr('search_streams') : tr('search_teachers');
+        if (input.value !== state.search) input.value = state.search;
+        document.getElementById('searchClear').style.display = state.search ? 'block' : 'none';
+
+        // One compact segmented row per tab — no horizontally scrolling chip strips
+        // (they drifted diagonally under the finger and ate vertical space).
+        const chipsEl = document.getElementById('filterChips');
+        const filterBtn = document.getElementById('filterBtn');
+        const seg = (defs, cur, action) => `
+            <div class="segmented filter-seg">
+                ${defs.map(([k, lbl, cnt]) => `
+                    <button type="button" class="${cur === k ? 'active' : ''}" data-action="${action}" data-val="${k}">
+                        <span>${esc(lbl)}</span><span class="seg-count num">${cnt}</span>
+                    </button>`).join('')}
+            </div>`;
+
+        if (state.tab === 'streams') {
+            const free = state.streams.filter((s) => s.status !== 'full').length;
+            chipsEl.className = 'filter-row';
+            chipsEl.innerHTML = seg([
+                ['all', tr('f_all'), state.streams.length],
+                ['free', tr('f_free'), free],
+                ['assigned', tr('f_assigned'), state.streams.length - free],
+            ], state.streamStatus, 'stream-status');
+            if (filterBtn) {
+                filterBtn.style.display = '';
+                document.getElementById('filterDot').style.display = (state.streamSem || state.streamSplit) ? 'block' : 'none';
+            }
+        } else {
+            if (filterBtn) filterBtn.style.display = 'none';
+            const staff = state.teachers.filter((t) => !t.is_vacancy);
+            chipsEl.className = 'filter-row';
+            chipsEl.innerHTML = seg([
+                ['all', tr('tf_all'), state.teachers.length],
+                ['staff', tr('tf_staff'), staff.length],
+                ['vacancy', tr('tf_vac'), state.teachers.length - staff.length],
+                ['imbalance', tr('tf_imb_short'), staff.filter((t) => t.status === 'overload' || t.status === 'underload').length],
+            ], state.teacherFilter, 'teacher-filter');
+        }
+    }
+
+    function filteredStreams() {
+        const q = state.search.toLowerCase().trim();
+        return state.streams.filter((s) => {
+            if (q) {
+                const hay = `${s.discipline} ${s.groups} ${s.allocations.map((a) => `${a.short_name} ${a.code}`).join(' ')}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            if (state.streamStatus === 'free' && s.status === 'full') return false;
+            if (state.streamStatus === 'assigned' && s.status !== 'full') return false;
+            if (state.streamSem && String(s.semester) !== String(state.streamSem)) return false;
+            if (state.streamSplit && !s.is_split) return false;
+            return true;
+        });
+    }
+
+    // Cascade entrance only when the "view" really changes (tab / filter / segment),
+    // never on data refreshes — so assigning a stream does not make the list flicker.
+    let lastViewKey = '';
+    function viewKey() {
+        return [state.authStatus, state.tab, state.hubTab, state.balTab, state.streamStatus,
+            state.streamSem, state.streamSplit ? 'sp' : '', state.teacherFilter].join('|');
+    }
+    function playEntrance(el) {
+        const kids = el.querySelectorAll('.card, .swipe-card, .kpi-box, .hero-card, .dash-card, .profile-hero, .segmented, .ios-group');
+        const n = Math.min(kids.length, 14);
+        for (let i = 0; i < kids.length; i++) kids[i].style.setProperty('--i', Math.min(i, n));
+        el.classList.remove('animate');
+        void el.offsetWidth; // restart CSS animation
+        el.classList.add('animate');
+    }
+
+    function renderMain() {
+        const scroller = document.getElementById('appScroll');
+        const prevScroll = scroller ? scroller.scrollTop : 0;
+        const el = document.getElementById('mainScreen');
+        if (state.authStatus === 'loading') {
+            el.innerHTML = `<div style="padding-top:6px;">
+                <div class="sk-box sk-card"></div>
+                <div class="sk-box sk-card"></div>
+                <div class="sk-box sk-card"></div>
+                <div class="sk-box sk-card"></div>
+            </div>`;
+            return;
+        }
+        if (state.authStatus === 'unlinked') { el.innerHTML = renderUnlinkedScreen(); return; }
+        if (state.authStatus !== 'ok') { el.innerHTML = renderDevLoginScreen(); return; }
+        if (!state.perms.has('view_all')) { el.innerHTML = renderTeacherHomeScreen(); }
+        else if (state.tab === 'streams') el.innerHTML = renderStreamsView();
+        else if (state.tab === 'teachers') el.innerHTML = renderTeachersView();
+        else if (state.tab === 'balance') el.innerHTML = renderBalanceView();
+        else el.innerHTML = renderHubView();
+        if (scroller && prevScroll > 0) scroller.scrollTop = prevScroll;
+
+        const key = viewKey();
+        if (key !== lastViewKey) {
+            lastViewKey = key;
+            playEntrance(el);
+        } else {
+            el.classList.remove('animate');
+        }
+    }
+
+    function renderStreamsView() {
+        const list = filteredStreams();
+        const canAssign = state.perms.has('assign');
+
+        const activeTags = [];
+        if (state.streamSem) activeTags.push(`${state.streamSem} ${tr('sem')} ×`);
+        if (state.streamSplit) activeTags.push(`${tr('f_split')} ×`);
+        const tagsHtml = activeTags.map((t) =>
+            `<button type="button" class="filter-pill" data-action="clear-stream-filters">${esc(t)}</button>`
+        ).join('');
+
+        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const inStreamBulk = state.bulkMode && state.bulkScope === 'streams';
+        const allVisSelected = list.length > 0 && list.every((s) => state.bulkIds.has(s.id));
+
+        let topStrip = '';
+        if (canAssign && inStreamBulk) {
+            const selCnt = state.bulkIds.size;
+            topStrip = `<div class="section-bar bulk-bar-top">
+                <div class="section-left">
+                    <button type="button" class="select-all-btn ${allVisSelected ? 'active' : ''}" data-action="bulk-select-visible" aria-label="${esc(allVisSelected ? tr('bulk_deselect_vis') : tr('bulk_select_vis'))}">
+                        <span class="select-all-box">${allVisSelected ? '✓' : ''}</span>
+                        <span class="num t-xs muted"><strong class="c-accent">${selCnt}</strong> / ${list.length}</span>
+                    </button>
+                </div>
+            </div>`;
+        } else {
+            topStrip = `<div class="section-bar">
+                <div class="section-left">
+                    <span class="num">${esc(tr('streams_found'))}: <strong>${list.length}</strong></span>
+                    ${tagsHtml}
+                </div>
+                ${canAssign ? `
+                <button type="button" class="sec-icon-btn" data-action="open-stream-form" aria-label="${esc(tr('add_stream'))}">
+                    ${plusSvg}
+                </button>` : ''}
+            </div>`;
+        }
+
+        if (!list.length) {
+            return `${topStrip}<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
+        }
+
+        const semOrder = [...new Set(list.map((s) => s.semester))].sort((a, b) => a - b);
+        const showGroupHeaders = semOrder.length > 1;
+        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+
+        const renderStreamCard = (s) => {
+            const sel = inStreamBulk && state.bulkIds.has(s.id);
+            let allocHtml = '';
+            if (!s.allocations.length) {
+                allocHtml = `<span class="pill pill-free"><span class="dot dot-err"></span>${esc(tr('unassigned'))} · ${fmt(s.credits)} ${esc(tr('cr'))}</span>${canAssign && !inStreamBulk ? `<span class="assign-cta">+ ${esc(tr('assign_1tap'))}</span>` : ''}`;
+            } else {
+                const shown = s.allocations.slice(0, 2);
+                const hiddenCnt = s.allocations.length - shown.length;
+                allocHtml = shown.map((a) => `
+                    <span class="teacher-chip ${a.is_vacancy ? 'vacancy' : ''}">
+                        <span class="dot ${a.is_vacancy ? 'dot-warn' : 'dot-ok'}"></span>
+                        ${esc(a.short_name)}${s.is_split || s.status === 'partial' ? ` · <span class="num">${fmt(a.credits)}</span>` : ''}
+                    </span>`).join('');
+                if (hiddenCnt > 0) {
+                    allocHtml += `<span class="teacher-chip num c-accent">+${hiddenCnt} ${esc(tr('more_teachers'))}</span>`;
+                }
+                if (s.remaining > 0.05) {
+                    allocHtml += `<span class="pill pill-free">+${fmt(s.remaining)} ${esc(tr('free_rem'))}</span>`;
+                }
+            }
+            return `
+            <article class="swipe-card ${sel ? 'selected' : ''}" data-sid="${s.id}">
+                ${canAssign ? `
+                <button type="button" class="swipe-del-btn" data-action="swipe-del-stream" data-id="${s.id}">
+                    ${trashSvg}
+                    <span>${esc(tr('delete_btn'))}</span>
+                </button>` : ''}
+                <div class="stream-cell ${canAssign ? 'tap' : ''}" ${canAssign ? 'data-swipeable="1" data-selectable="1" data-scope="streams"' : ''} data-action="open-stream" data-id="${s.id}">
+                    <div class="stream-row">
+                        ${inStreamBulk ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                        <div class="stream-body">
+                            <div class="stream-head">
+                                <div class="stream-title">${esc(s.discipline)}</div>
+                                <span class="pill ${s.with_lecture ? 'pill-lec' : 'pill-lab'}">${esc(s.with_lecture ? tr('lec_badge') : tr('lab_badge'))}</span>
+                            </div>
+                            <div class="stream-groups">${esc(s.groups)}</div>
+                            <div class="meta-line num">
+                                <span><strong>${fmt(s.credits)}</strong> ${esc(tr('cr'))} · ${s.hours} ${esc(tr('hr'))}</span>
+                                ${!showGroupHeaders ? `<span>· ${s.semester} ${esc(tr('sem'))}</span>` : ''}
+                                ${s.level >= 1 ? `<span class="pill pill-mag">${esc(tr('mag_badge'))}</span>` : ''}
+                            </div>
+                            <div class="alloc-footer">
+                                <div class="alloc-chips">${allocHtml}</div>
+                                ${canAssign && !inStreamBulk ? `<span class="ios-chev">›</span>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </article>`;
+        };
+
+        const bodyHtml = showGroupHeaders
+            ? semOrder.map((sem) => {
+                const items = list.filter((s) => s.semester === sem);
+                return `<section class="list-section">
+                    <div class="sticky-head"><span>${sem} ${esc(tr('sem'))}</span><span class="num">${items.length}</span></div>
+                    ${items.map(renderStreamCard).join('')}
+                </section>`;
+            }).join('')
+            : list.map(renderStreamCard).join('');
+
+        return topStrip + bodyHtml;
+    }
+
+    function filteredTeachers() {
+        const q = state.search.toLowerCase().trim();
+        return state.teachers.filter((t) => {
+            if (q && !`${t.short_name} ${t.full_name} ${t.code} ${t.position} ${t.competencies}`.toLowerCase().includes(q)) return false;
+            if (state.teacherFilter === 'staff') return !t.is_vacancy;
+            if (state.teacherFilter === 'vacancy') return t.is_vacancy;
+            if (state.teacherFilter === 'imbalance') return !t.is_vacancy && (t.status === 'overload' || t.status === 'underload');
+            if (state.teacherFilter !== 'all') return !t.is_vacancy && t.status === state.teacherFilter;
+            return true;
+        });
+    }
+
+    function renderTeachersView() {
+        const canAssign = state.perms.has('assign');
+        const list = filteredTeachers();
+
+        const inTeacherBulk = state.bulkMode && state.bulkScope === 'teachers';
+        const allVisSelected = list.length > 0 && list.every((t) => state.bulkIds.has(t.id));
+        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const topBar = (canAssign && inTeacherBulk)
+            ? `<div class="section-bar bulk-bar-top">
+                <div class="section-left">
+                    <button type="button" class="select-all-btn ${allVisSelected ? 'active' : ''}" data-action="bulk-select-visible" aria-label="${esc(allVisSelected ? tr('bulk_deselect_vis') : tr('bulk_select_vis'))}">
+                        <span class="select-all-box">${allVisSelected ? '✓' : ''}</span>
+                        <span class="num t-xs muted"><strong class="c-accent">${state.bulkIds.size}</strong> / ${list.length}</span>
+                    </button>
+                </div>
+            </div>`
+            : `<div class="section-bar">
+                <span class="num">${esc(tr('teachers_found'))}: <strong>${list.length}</strong></span>
+                ${canAssign ? `<button type="button" class="sec-icon-btn" data-action="open-teacher-form" aria-label="${esc(tr('add_teacher'))}">${plusSvg}</button>` : ''}
+            </div>`;
+
+        if (!list.length) return topBar + `<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
+
+        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+
+        return topBar + list.map((t) => {
+            const sel = inTeacherBulk && state.bulkIds.has(t.id);
+            const color = t.is_vacancy ? 'var(--warn)'
+                : (t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)'));
+            const badgeHtml = t.is_pool
+                ? `<span class="pill pill-mag">${esc(tr('pool_badge'))}</span>`
+                : (t.is_vacancy
+                    ? `<span class="pill pill-vac">${esc(tr('vac_badge'))}</span>`
+                    : '');
+            return `
+            <article class="swipe-card ${sel ? 'selected' : ''}" data-tid="${t.id}">
+                ${canAssign ? `
+                <button type="button" class="swipe-del-btn" data-action="swipe-del-teacher" data-id="${t.id}">
+                    ${trashSvg}
+                    <span>${esc(tr('delete_btn'))}</span>
+                </button>` : ''}
+                <div class="teacher-cell" ${canAssign ? 'data-swipeable="1" data-selectable="1" data-scope="teachers"' : ''} data-action="open-teacher" data-id="${t.id}">
+                    <div class="stream-row">
+                        ${inTeacherBulk ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                        <div class="stream-body">
+                            <div class="row-start">
+                                <div>
+                                    <div class="t-md" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                        <span>${esc(t.short_name)}</span>
+                                        ${badgeHtml}
+                                    </div>
+                                    <div class="t-sm muted">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                                </div>
+                                <div style="text-align:right;" class="num">
+                                    <span class="t-md fw-7" style="color:${color};">${fmt(t.year)}</span>
+                                    <span class="t-xs muted"> / ${fmt(t.target)} ${esc(tr('cr'))}</span>
+                                </div>
+                            </div>
+                            <div class="meter"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
+                            <div class="row-between t-xs muted num">
+                                <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
+                                <span class="fw-6" style="color:${color};">${t.percent}% (${t.free >= 0 ? '+' : ''}${fmt(t.free)}) ›</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </article>`;
+        }).join('');
+    }
+
+    function renderBalanceDashboard() {
+        const staff = state.teachers.filter((t) => !t.is_vacancy);
+        const totalCr = state.streams.reduce((a, s) => a + s.credits, 0);
+        const assignedCr = state.streams.reduce(
+            (a, s) => a + s.allocations.reduce((x, al) => x + Number(al.credits || 0), 0), 0);
+        const pct = totalCr ? Math.min(100, Math.round((assignedCr / totalCr) * 100)) : 0;
+        const normCnt = staff.filter((t) => t.status !== 'overload' && t.status !== 'underload').length;
+        const imbalanceCnt = staff.filter((t) => t.status === 'overload' || t.status === 'underload').length;
+        const vacCnt = state.teachers.filter((t) => t.is_vacancy && !t.is_pool).length;
+        const R = 27, C = 2 * Math.PI * R;
+        const ringColor = pct >= 95 ? 'var(--ok)' : (pct >= 70 ? 'var(--warn)' : 'var(--err)');
+        const title = pct >= 100 ? tr('bal_closed') : tr('bal_assigned_title');
+        const sub = `${fmt(assignedCr)} / ${fmt(totalCr)} ${tr('cr')} · ${imbalanceCnt ? `${imbalanceCnt} ${tr('bal_imbalance_sub')}` : tr('bal_balanced_sub')}`;
+
+        return `
+        <div class="dash-card">
+            <div class="dash-top">
+                <div class="dash-ring">
+                    <svg width="68" height="68" viewBox="0 0 68 68" aria-hidden="true">
+                        <circle cx="34" cy="34" r="${R}" class="ring-bg"/>
+                        <circle cx="34" cy="34" r="${R}" class="ring-fg" stroke="${ringColor}"
+                            stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct / 100)).toFixed(1)}"
+                            style="--ring-c:${C.toFixed(1)}"/>
+                    </svg>
+                    <div class="ring-val num">${pct}%</div>
+                </div>
+                <div class="dash-info">
+                    <div class="t-lg">${esc(title)}</div>
+                    <div class="t-sm muted num">${esc(sub)}</div>
+                </div>
+            </div>
+            <div class="dash-stats num">
+                <button type="button" class="dash-stat" data-action="goto-teachers-filter" data-val="staff">
+                    <div class="dash-stat-val">${normCnt}</div>
+                    <div class="dash-stat-lbl">${esc(tr('bal_norm'))}</div>
+                </button>
+                <button type="button" class="dash-stat" data-action="bal-tab" data-val="attn">
+                    <div class="dash-stat-val ${imbalanceCnt ? 'c-warn' : ''}">${imbalanceCnt}</div>
+                    <div class="dash-stat-lbl">${esc(tr('bal_imbalance'))}</div>
+                </button>
+                <button type="button" class="dash-stat" data-action="goto-teachers-filter" data-val="vacancy">
+                    <div class="dash-stat-val">${vacCnt}</div>
+                    <div class="dash-stat-lbl">${esc(tr('bal_vac'))}</div>
+                </button>
+            </div>
+        </div>`;
+    }
+
+    function renderBalanceAttention() {
+        const bad = state.teachers
+            .filter((t) => !t.is_vacancy && (t.status === 'underload' || t.status === 'overload'))
+            .sort((a, b) => Math.abs(b.free) - Math.abs(a.free));
+        const unassigned = state.streams.filter((s) => s.status === 'free').length;
+
+        const unassignedRow = unassigned ? `
+            <div class="card tap row-between" data-action="goto-free-streams">
+                <div>
+                    <div class="t-md">${esc(tr('bal_unassigned_streams'))}</div>
+                    <div class="t-xs muted">${esc(tr('bal_open_list'))}</div>
+                </div>
+                <span class="pill pill-free num">${unassigned}</span>
+            </div>` : '';
+
+        if (!bad.length && !unassigned) {
+            return `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
+        }
+        const rows = bad.map((t) => {
+            const over = t.status === 'overload';
+            const color = over ? 'var(--err)' : 'var(--warn)';
+            return `
+            <div class="card tap" data-action="open-teacher" data-id="${t.id}">
+                <div class="row-between">
+                    <div class="t-md">${esc(t.short_name)}</div>
+                    <span class="t-md fw-7 num" style="color:${color};">${t.free >= 0 ? '+' : ''}${fmt(t.free)} ${esc(tr('cr'))}</span>
+                </div>
+                <div class="meter"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
+                <div class="row-between t-xs muted num">
+                    <span>${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))}</span>
+                    <span style="color:${color};font-weight:600;">${t.percent}% ›</span>
+                </div>
+            </div>`;
+        }).join('');
+        return unassignedRow + rows;
+    }
+
+    function renderBalanceView() {
+        const imbalanceCnt = state.teachers.filter((t) => !t.is_vacancy && (t.status === 'overload' || t.status === 'underload')).length;
+        const seg = `
+        <div class="segmented">
+            <button class="${state.balTab === 'recs' ? 'active' : ''}" data-action="bal-tab" data-val="recs">
+                ${esc(tr('bal_tab_recs'))}${state.suggestions.length ? ` (${state.suggestions.length})` : ''}
+            </button>
+            <button class="${state.balTab === 'attn' ? 'active' : ''}" data-action="bal-tab" data-val="attn">
+                ${esc(tr('bal_tab_attn'))}${imbalanceCnt ? ` (${imbalanceCnt})` : ''}
+            </button>
+        </div>`;
+        const kpi = renderBalanceDashboard() + seg;
+        if (state.balTab === 'attn') return kpi + renderBalanceAttention();
+
+        if (!state.suggestions.length) {
+            return kpi + `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
+        }
+
+        const headerStrip = `
+        <div class="section-bar">
+            <span class="num">${esc(tr('bal_recs_count'))}: ${state.suggestions.length}</span>
+            <button class="link-btn" data-action="apply-all-plan">${esc(tr('bal_apply_all_short'))}</button>
+        </div>`;
+
+        const cards = state.suggestions.map((sg, idx) => {
+            const s = sg.stream;
+            const c = sg.candidate;
+            const ft = sg.from_teacher;
+            const fromHtml = ft
+                ? `<span class="${ft.status === 'overload' ? 'c-warn' : 'muted'}">${esc(ft.short_name)} (${ft.percent}%)</span> → `
+                : `<span class="c-warn">${esc(tr('unassigned'))}</span> → `;
+            const why = (c.reasons || []).map(reasonText).filter(Boolean).join(' · ');
+            const candBefore = `${fmt(c.year)} ${esc(tr('cr'))} (${c.percent ?? Math.round((c.year / (c.target || 1)) * 100)}%)`;
+            const candAfter = `${fmt(c.after_year ?? (c.year + sg.credits))} ${esc(tr('cr'))} (${c.after_percent ?? Math.round(((c.year + sg.credits) / (c.target || 1)) * 100)}%)`;
+            const donorRow = ft ? `
+                <div class="bal-effect-row num">
+                    <span class="muted">${esc(ft.short_name)}</span>
+                    <span>${fmt(ft.year)} (${ft.percent}%) → <strong class="c-ok">${fmt(ft.after_year ?? (ft.year - sg.credits))} (${ft.after_percent ?? Math.round(((ft.year - sg.credits) / (ft.target || 1)) * 100)}%)</strong></span>
+                </div>` : '';
+            return `
+            <article class="card">
+                <div class="stream-head">
+                    <div class="stream-title">${esc(s.discipline)}</div>
+                    <span class="t-xs muted num">${c.score}%</span>
+                </div>
+                <div class="stream-groups">${esc(s.groups)} · ${fmt(sg.credits)} ${esc(tr('cr'))} · ${s.semester} ${esc(tr('sem'))}</div>
+                <div class="t-sm" style="margin:8px 0 4px;">
+                    ${fromHtml}<strong>${esc(c.short_name)}</strong>
+                    <span class="muted t-xs num">(+${fmt(c.free)})</span>
+                </div>
+                <div class="bal-effect">
+                    ${donorRow}
+                    <div class="bal-effect-row num">
+                        <span class="muted">${esc(c.short_name)}</span>
+                        <span>${candBefore} → <strong class="c-accent">${candAfter}</strong></span>
+                    </div>
+                </div>
+                ${why ? `<div class="why-line t-xs">${esc(why)}</div>` : ''}
+                <button class="btn btn-soft btn-block" data-action="apply-one-sug" data-idx="${idx}">
+                    ${esc(tr('bal_transfer_short'))} ${fmt(sg.credits)} ${esc(tr('cr'))} → ${esc(c.short_name)}
+                </button>
+            </article>`;
+        }).join('');
+
+        return kpi + headerStrip + cards;
+    }
+
+    function renderHubView() {
+        const isAdmin = state.user.role === 'admin';
+        const profileHero = renderProfileHero();
+        const seg = isAdmin ? `
+            <div class="segmented">
+                <button class="${state.hubTab === 'inbox' ? 'active' : ''}" data-action="hub-tab" data-val="inbox">
+                    ${esc(tr('hub_inbox'))}${state.inboxPending ? ` (${state.inboxPending})` : ''}
+                </button>
+                <button class="${state.hubTab === 'reports' ? 'active' : ''}" data-action="hub-tab" data-val="reports">${esc(tr('hub_reports'))}</button>
+                <button class="${state.hubTab === 'access' ? 'active' : ''}" data-action="hub-tab" data-val="access">${esc(tr('hub_access'))}</button>
+            </div>` : '';
+
+        if (!isAdmin || state.hubTab === 'reports') return profileHero + seg + renderReportsPane();
+        if (state.hubTab === 'inbox') return profileHero + seg + renderInboxPane();
+        return profileHero + seg + renderAccessPane();
+    }
+
+    function renderReportsPane() {
+        const gsheetsUrl = `/api/tma/export/gsheets?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
+        const staffOnly = state.teachers.filter((t) => !t.is_vacancy);
+        const isAdmin = state.user?.role === 'admin';
+        const docSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
+        const tblSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>`;
+        const upSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
+
+        return `
+        <div class="ios-group-head">${esc(tr('docs_summary_title'))}</div>
+        <div class="ios-group">
+            ${isAdmin ? `
+            <button type="button" class="ios-row" data-action="open-import-sheet">
+                ${upSvg}
+                <div class="ios-row-body">
+                    <div class="ios-row-title">${esc(tr('import_title'))}</div>
+                    <div class="ios-row-sub">.xlsx, .csv · авто-создание ППС и потоков</div>
+                </div>
+                <span class="ios-chev">›</span>
+            </button>` : ''}
+            <button type="button" class="ios-row" data-action="preview-form3">
+                ${docSvg}
+                <div class="ios-row-body">
+                    <div class="ios-row-title">${esc(tr('open_f3_a4'))}</div>
+                    <div class="ios-row-sub">${esc(tr('docs_f3_sub'))}</div>
+                </div>
+                <span class="ios-chev">›</span>
+            </button>
+            <button type="button" class="ios-row" data-action="ext-download" data-url="${esc(gsheetsUrl)}" data-fn="uniload_google_sheets.csv">
+                ${tblSvg}
+                <div class="ios-row-body">
+                    <div class="ios-row-title">${esc(tr('exp_gsheets'))}</div>
+                    <div class="ios-row-sub">${esc(tr('docs_csv_sub'))}</div>
+                </div>
+                <span class="ios-chev">›</span>
+            </button>
+        </div>
+        <div class="ios-group-head">
+            <span>${esc(tr('f2_list_title'))}</span>
+            <span class="num">${staffOnly.length}</span>
+        </div>
+        <div class="ios-group">
+            ${staffOnly.map((t) => `
+                <button type="button" class="ios-row" data-action="preview-form2" data-id="${t.id}">
+                    <div class="ios-row-body">
+                        <div class="ios-row-title">${esc(t.short_name)}</div>
+                        <div class="ios-row-sub">${esc(t.position)} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                    </div>
+                    <span class="ios-chev">›</span>
+                </button>`).join('')}
+        </div>`;
+    }
+
+    function renderInboxPane() {
+        if (!state.inboxItems) { loadInbox(); return `<div class="empty-state">…</div>`; }
+        if (!state.inboxItems.length) return `<div class="empty-state">${esc(tr('inbox_empty'))}</div>`;
+        return state.inboxItems.map((r) => {
+            const isComment = r.request_type === 'comment';
+            let stLbl, pillCls;
+            if (isComment) {
+                if (r.status === 'read' || r.status === 'approved') {
+                    stLbl = tr('comment_status_read');
+                    pillCls = 'pill-ok';
+                } else if (r.status === 'rejected') {
+                    stLbl = tr('status_rejected');
+                    pillCls = 'pill-free';
+                } else {
+                    stLbl = tr('comment_status_new');
+                    pillCls = 'pill-vac';
+                }
+            } else {
+                stLbl = r.status === 'approved' ? tr('status_approved')
+                    : (r.status === 'rejected' ? tr('status_rejected') : tr('status_pending'));
+                pillCls = r.status === 'approved' ? 'pill-ok' : (r.status === 'rejected' ? 'pill-free' : 'pill-vac');
+            }
+
+            const tgBtn = r.username ? `
+                <a class="btn btn-ghost btn-sm" style="flex:1;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;" href="https://t.me/${esc(r.username)}" target="_blank">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>
+                    <span>${esc(tr('comment_open_tg'))}</span>
+                </a>` : '';
+
+            let actionsHtml = '';
+            if (r.status === 'pending') {
+                if (isComment) {
+                    actionsHtml = `
+                    <div style="display:flex;gap:8px;margin-top:10px;">
+                        <button class="btn btn-soft btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="read">
+                            ✓ ${esc(tr('comment_mark_read'))}
+                        </button>
+                        ${tgBtn}
+                    </div>`;
+                } else {
+                    actionsHtml = `
+                    <div style="display:flex;gap:8px;margin-top:10px;">
+                        <button class="btn btn-ok btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="approved">${esc(tr('req_approve'))}</button>
+                        <button class="btn btn-danger btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="rejected">${esc(tr('req_reject'))}</button>
+                    </div>`;
+                }
+            } else if (isComment && tgBtn) {
+                actionsHtml = `<div style="display:flex;gap:8px;margin-top:10px;">${tgBtn}</div>`;
+            }
+
+            return `
+            <article class="card">
+                <div class="stream-head">
+                    <div class="t-md fw-6">
+                        ${esc(r.short_name)}
+                        ${isComment ? `<span class="t-xs muted" style="font-weight:normal;"> · ${esc(tr('comment_badge'))}</span>` : ''}
+                    </div>
+                    <span class="pill ${pillCls}">${esc(stLbl)}</span>
+                </div>
+                ${r.discipline ? `<div class="t-xs muted" style="margin-top:3px;">${esc(r.discipline)} (${esc(r.groups || '')})</div>` : ''}
+                <div class="t-sm" style="margin-top:6px;background:rgba(255,255,255,0.03);padding:8px 10px;border-radius:8px;">${esc(r.message)}</div>
+                ${actionsHtml}
+            </article>`;
+        }).join('');
+    }
+
+    function renderAccessPane() {
+        if (!state.usersList) { loadUsers(); return `<div class="empty-state">…</div>`; }
+        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const copySvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+        const headBar = `
+            <div class="section-bar">
+                <div class="section-left">
+                    <button type="button" class="sec-pill-btn" data-action="copy-all-invites">
+                        ${copySvg}<span>${esc(tr('copy_all_invites'))}</span>
+                    </button>
+                    <span class="num">${esc(tr('teachers_found'))}: <strong>${state.usersList.length}</strong></span>
+                </div>
+                <button type="button" class="sec-icon-btn" data-action="open-user-form" aria-label="${esc(tr('add_user'))}">
+                    ${plusSvg}
+                </button>
+            </div>`;
+
+        const tgSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>`;
+        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+
+        return headBar + state.usersList.map((u) => {
+            const cleanName = (u.teacher_short_name || u.full_name || '').replace(/\s*\(.*?\)\s*/g, '');
+            const canDel = u.id !== state.user.id;
+
+            return `
+            <article class="swipe-card" data-uid="${u.id}">
+                ${canDel ? `
+                <button class="swipe-del-btn" data-action="del-user" data-id="${u.id}">
+                    ${trashSvg}
+                    <span>${esc(tr('delete_btn'))}</span>
+                </button>` : ''}
+                <div class="user-cell" ${canDel ? 'data-swipeable="1"' : ''}>
+                    <div class="avatar-sm">
+                        ${esc(getInitials(cleanName))}
+                        <span class="avatar-dot ${u.linked ? 'online' : ''}"></span>
+                    </div>
+                    <div class="user-info">
+                        <div class="user-title">${esc(cleanName)}</div>
+                        <div class="user-sub">
+                            <button type="button" class="role-mini" data-action="pick-user-role" data-uid="${u.id}" data-role="${esc(u.role)}">
+                                ${esc(roleName(u.role))}
+                            </button>
+                            ${u.linked && u.username ? `<span>@${esc(u.username)}</span>` : ''}
+                        </div>
+                    </div>
+                    <div class="user-actions">
+                        ${!u.linked ? `
+                            <button type="button" class="btn-invite sec-icon-btn" data-action="share-invite" data-link="${esc(u.invite_link)}" data-name="${esc(cleanName)}" aria-label="${esc(tr('share_tg'))}" title="${esc(tr('share_tg'))}">
+                                ${tgSvg}
+                            </button>
+                        ` : (canDel ? `
+                            <button class="btn btn-ghost btn-xs" data-action="unlink-user" data-id="${u.id}">${esc(tr('unlink_btn'))}</button>
+                        ` : '')}
+                    </div>
+                </div>
+            </article>`;
+        }).join('');
+    }
+
+    function renderTeacherHomeScreen() {
+        const h = state.home;
+        const profileHero = renderProfileHero();
+        if (!h) return profileHero + `<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
+        const t = h.teacher;
+        const color = t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)');
+
+        const courses = h.streams.map((s) => `
+            <article class="card">
+                <div class="stream-head">
+                    <div class="stream-title">${esc(s.discipline)}</div>
+                    <span class="pill ${s.with_lecture ? 'pill-lec' : 'pill-lab'}">${esc(s.with_lecture ? tr('lec_badge') : tr('lab_badge'))}</span>
+                </div>
+                <div class="meta-line">
+                    <span class="meta-tag">${esc(s.groups)}</span>
+                    <span class="num"><strong>${fmt(s.my_credits)}</strong> ${esc(tr('cr'))} (${s.my_hours} ${esc(tr('hr'))})</span>
+                    <span>· ${s.semester} ${esc(tr('sem'))}</span>
+                </div>
+            </article>`).join('');
+
+        const myRequests = (h.requests || []).filter((x) => x.request_type === 'comment');
+        const myRequestsHtml = myRequests.length ? `
+            <div class="section-bar" style="margin-top:14px;"><span>${esc(tr('my_notes_title'))}</span></div>
+            ${myRequests.slice(0, 5).map((r) => {
+                const isRead = r.status === 'read' || r.status === 'approved';
+                const st = isRead ? tr('note_status_read') : tr('note_status_pending');
+                const pillCls = isRead ? 'pill-ok' : 'pill-vac';
+                return `
+                <div class="card" style="padding:10px 12px;margin-bottom:8px;">
+                    <div class="row-between" style="margin-bottom:4px;">
+                        <span class="t-xs muted">${esc(r.created_at || '')}</span>
+                        <span class="pill ${pillCls}">${esc(st)}</span>
+                    </div>
+                    <div class="t-sm">${esc(r.message)}</div>
+                </div>`;
+            }).join('')}` : '';
+
+        const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
+        return profileHero + `
+        <div class="hero-card num">
+            <div class="row-between">
+                <div class="t-lg">${esc(t.full_name)}</div>
+                <span class="pill ${h.confirmed_at ? 'pill-ok' : 'pill-vac'}">${esc(h.confirmed_at ? tr('status_approved') : tr('status_pending'))}</span>
+            </div>
+            <div class="t-sm muted" style="margin-top:2px;">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
+            <div class="meter" style="margin:11px 0 6px;"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
+            <div class="row-between t-sm">
+                <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
+                <strong style="color:${color};">${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))} (${t.hours} ${esc(tr('hr'))})</strong>
+            </div>
+            <button class="btn ${h.confirmed_at ? 'btn-ghost' : 'btn-ok'} btn-block" style="margin-top:12px;" data-action="confirm-my-load">
+                ${esc(h.confirmed_at ? tr('my_confirmed') : tr('my_confirm_btn'))}
+            </button>
+        </div>
+        <div class="card" style="margin-bottom:12px;">
+            <div class="row-between" style="margin-bottom:6px;">
+                <span class="t-xs fw-7 muted" style="text-transform:uppercase;">${esc(tr('my_profile_title'))}</span>
+                <button type="button" class="sec-icon-btn profile-edit-btn" data-action="open-my-profile-edit" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>
+            </div>
+            <div class="t-md fw-6" style="margin-bottom:2px;">${esc(t.full_name)}</div>
+            <div class="t-sm muted" style="margin-bottom:6px;">
+                ${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))} (${fmt(t.target)} ${esc(tr('cr'))})
+            </div>
+            ${t.competencies ? `
+                <div class="t-xs muted" style="margin-top:4px;">
+                    <span class="fw-6">${esc(tr('lbl_comp'))}:</span> ${esc(t.competencies)}
+                </div>` : `
+                <div class="t-xs muted" style="margin-top:4px;font-style:italic;">
+                    ${esc(tr('comp_empty_hint'))}
+                </div>`}
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:14px;">
+            <button class="btn btn-soft" style="flex:1;" data-action="open-my-profile-edit">${esc(tr('edit_my_profile_btn'))}</button>
+            <button class="btn btn-ghost" style="flex:1;" data-action="open-note-sheet">${esc(tr('my_note_btn'))}</button>
+            <button class="btn btn-ghost" data-action="preview-form2" data-id="${t.id}">${esc(tr('open_f2_a4'))}</button>
+        </div>
+        <div class="section-bar"><span>${esc(tr('my_courses'))}: ${h.streams.length}</span></div>
+        ${courses || `<div class="empty-state">${esc(tr('teacher_no_streams'))}</div>`}
+        ${myRequestsHtml}`;
+    }
+
+    function renderUnlinkedScreen() {
+        const info = state.unlinkedInfo || {};
+        const defName = (info.first_name || info.username || '').trim();
+        const roleTab = state.onbTab || 'teacher';
+        const mode = state.onbMode || 'clean';
+
+        const keySvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`;
+        const deptSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1M14 9h1M9 13h1M14 13h1M10 21v-4h4v4"/></svg>`;
+
+        const headerHtml = `
+        <div class="onb-header">
+            <div class="onb-brand-wrap">
+                <div class="onb-brand">UniLoad</div>
+                <div class="onb-subtitle">${esc(tr('onb_subtitle'))}</div>
+            </div>
+            ${renderLangSwitch()}
+        </div>
+        <div class="segmented" style="margin-bottom:18px;">
+            <button type="button" class="${roleTab === 'teacher' ? 'active' : ''}" data-action="onb-tab" data-val="teacher">
+                ${esc(tr('onb_role_teacher'))}
+            </button>
+            <button type="button" class="${roleTab === 'head' ? 'active' : ''}" data-action="onb-tab" data-val="head">
+                ${esc(tr('onb_role_head'))}
+            </button>
+        </div>`;
+
+        if (roleTab === 'teacher') {
+            return headerHtml + `
+            <div class="card onb-card">
+                <div class="onb-card-head">
+                    <span class="onb-card-icon">${keySvg}</span>
+                    <div>
+                        <div class="onb-card-title">${esc(tr('unlinked_title'))}</div>
+                        <div class="onb-card-desc">${esc(tr('unlinked_desc'))}</div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('onb_invite_lbl'))}</label>
+                    <input id="inviteCodeInput" class="field-input" placeholder="${esc(tr('invite_ph'))}">
+                </div>
+                <button type="button" class="btn btn-primary btn-block btn-lg" data-action="redeem-invite">${esc(tr('invite_btn'))}</button>
+                <div class="onb-hint">${esc(tr('invite_hint'))}</div>
+            </div>`;
+        }
+
+        return headerHtml + `
+        <div class="card onb-card">
+            <div class="onb-card-head">
+                <span class="onb-card-icon">${deptSvg}</span>
+                <div>
+                    <div class="onb-card-title">${esc(tr('setup_box_title'))}</div>
+                    <div class="onb-card-desc">${esc(tr('setup_box_desc'))}</div>
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-lbl">${esc(tr('onb_fio_lbl'))}</label>
+                <input id="setupFioInput" class="field-input" value="${esc(defName)}" placeholder="${esc(tr('setup_fio_ph'))}">
+            </div>
+            <div class="form-group">
+                <label class="form-lbl">${esc(tr('onb_dept_lbl'))}</label>
+                <input id="setupDeptInput" class="field-input" placeholder="${esc(tr('setup_dept_ph'))}">
+            </div>
+            <div class="form-group">
+                <label class="form-lbl">${esc(tr('onb_mode_lbl'))}</label>
+                <div class="onb-mode-grid">
+                    <button type="button" class="onb-mode-opt ${mode === 'clean' ? 'active' : ''}" data-action="onb-mode" data-val="clean">
+                        <span class="onb-radio"></span>
+                        <div class="onb-mode-body">
+                            <div class="onb-mode-title">${esc(tr('onb_mode_clean'))}</div>
+                            <div class="onb-mode-desc">${esc(tr('onb_mode_clean_sub'))}</div>
+                        </div>
+                    </button>
+                    <button type="button" class="onb-mode-opt ${mode === 'demo' ? 'active' : ''}" data-action="onb-mode" data-val="demo">
+                        <span class="onb-radio"></span>
+                        <div class="onb-mode-body">
+                            <div class="onb-mode-title">${esc(tr('onb_mode_demo'))}</div>
+                            <div class="onb-mode-desc">${esc(tr('onb_mode_demo_sub'))}</div>
+                        </div>
+                    </button>
+                </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-block btn-lg" data-action="setup-workspace">${esc(tr('setup_start_btn'))}</button>
+            ${info.setup_available ? `
+                <button type="button" class="onb-demo-link" data-action="claim-admin">
+                    ${esc(tr('claim_admin_btn'))}
+                </button>` : ''}
+        </div>`;
+    }
+
+    function renderDevLoginScreen() {
+        if (!state.devUsers.length) {
+            return `<div class="card">Откройте приложение через Telegram.</div>`;
+        }
+        return `
+        <div class="card" style="margin-bottom:12px;">
+            <div class="t-lg" style="margin-bottom:4px;">${esc(tr('dev_title'))}</div>
+            <div class="t-sm muted">${esc(tr('dev_desc'))}</div>
+        </div>` + state.devUsers.map((u) => `
+        <div class="card tap row-between" data-action="dev-pick" data-id="${u.id}">
+            <div>
+                <div class="t-md">${esc(u.full_name)}</div>
+                <div class="t-xs muted">${esc(roleName(u.role, true))}</div>
+            </div>
+            <span class="c-accent fw-6 t-sm">→</span>
+        </div>`).join('');
+    }
+
+    function renderTabBar() {
+        const nav = document.getElementById('bottomTabBar');
+        if (state.authStatus !== 'ok' || !state.perms.has('view_all')) {
+            nav.style.display = 'none';
+            return;
+        }
+        nav.style.display = 'flex';
+        const isAdmin = state.user.role === 'admin';
+        const avatarIcon = getMyAvatarHtml('tab-avatar');
+        const tabs = isAdmin ? [
+            ['streams', tr('tab_streams'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>`],
+            ['teachers', tr('tab_teachers'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="17.5" cy="9.5" r="2.5"/><path d="M16 14.5c2.5.3 4.5 1.8 4.5 4.5"/></svg>`],
+            ['balance', tr('tab_balance'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>`, state.suggestions.length],
+            ['hub', tr('tab_hub'), avatarIcon, state.inboxPending],
+        ] : [
+            ['streams', tr('tab_streams'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>`],
+            ['teachers', tr('tab_teachers'), `<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/></svg>`],
+            ['reports', tr('tab_reports'), avatarIcon],
+        ];
+        nav.innerHTML = tabs.map(([id, lbl, icon, badge]) => `
+            <button class="tab-btn ${state.tab === id ? 'active' : ''}" data-action="switch-tab" data-tab="${id}">
+                ${icon}
+                <span>${esc(lbl)}</span>
+                ${badge ? `<span class="tab-badge num">${badge}</span>` : ''}
+            </button>`).join('');
+    }
+
+    function renderBulkBar() {
+        const bar = document.getElementById('bulkActionBar');
+        if (!state.bulkMode || !state.bulkScope || !state.bulkIds.size) {
+            bar.classList.remove('visible', 'over-sheet');
+            return;
+        }
+        const cnt = state.bulkIds.size;
+        const isSheetScope = state.bulkScope === 'teacher-streams';
+        bar.classList.toggle('over-sheet', isSheetScope);
+
+        const trashSvg = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+        const xSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+
+        let actionBtns = '';
+        if (state.bulkScope === 'streams') {
+            actionBtns = `
+                <button type="button" class="btn btn-primary btn-sm" data-action="open-bulk-sheet">${esc(tr('bulk_assign_btn'))}</button>
+                <button type="button" class="bulk-icon-btn danger" data-action="bulk-delete-streams" aria-label="${esc(tr('delete_btn'))}">${trashSvg}</button>`;
+        } else if (state.bulkScope === 'teachers') {
+            actionBtns = `
+                <button type="button" class="bulk-icon-btn danger" data-action="bulk-delete-teachers" aria-label="${esc(tr('delete_btn'))}">${trashSvg}</button>`;
+        } else if (state.bulkScope === 'teacher-streams') {
+            actionBtns = `
+                <button type="button" class="bulk-icon-btn danger" data-action="bulk-unassign-streams" aria-label="${esc(tr('unassign_btn'))}">${trashSvg}</button>`;
+        }
+
+        bar.innerHTML = `
+            <div class="num t-sm fw-6 bulk-bar-label">
+                ${esc(tr('bulk_selected_cnt'))}: <span class="c-accent">${cnt}</span>
+            </div>
+            <div class="bulk-bar-actions">
+                ${actionBtns}
+                <button type="button" class="bulk-icon-btn" data-action="cancel-bulk" aria-label="${esc(tr('cancel_btn'))}">${xSvg}</button>
+            </div>`;
+        bar.classList.add('visible');
+    }
+
+        Object.assign(T, {
+            renderAll,
+            renderHeader,
+            renderMain,
+            renderTabBar,
+            renderBulkBar,
+            filteredStreams,
+            filteredTeachers,
+            getInitials,
+            getMyAvatarHtml,
+        });
+    };
+})();
