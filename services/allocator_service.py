@@ -47,64 +47,72 @@ def get_unallocated_items():
     conn.close()
     return unallocated
 
+def _is_vacancy_teacher(teacher):
+    code = (teacher.get('code') or '').strip().upper()
+    return bool(teacher.get('is_vacancy')) or code.startswith('ВАК') or code.startswith('VAC') or code in ('ФОНД', 'POOL')
+
+
 def calculate_match_score(teacher, discipline_name, semester, required_credits, degree_level):
     lang = get_current_lang()
     score = 0
     reasons = []
 
-    actual = teacher['actual_year']
-    target = teacher['target_credits_year']
+    actual = float(teacher['actual_year'])
+    target = float(teacher['target_credits_year'] or 0)
     free_capacity = target - actual
 
-    if free_capacity <= 0:
-        msg = "Мұғалімде бос жүктеме жоқ (нормадан асқан)" if lang == 'kk' else "У преподавателя нет свободной нагрузки (превышена норма)"
+    # Hard cap: never recommend overloading > 100%
+    if target <= 0 or free_capacity < required_credits - 0.05:
+        msg = "Мұғалімде бос жүктеме жеткіліксіз (>100%)" if lang == 'kk' else "Недостаточно резерва ставки (превысит 100%)"
         return -100, [msg]
 
-    if free_capacity >= required_credits:
-        score += 35
-        msg = f"Бос жүктеме көлемі сәйкес (+{round(free_capacity, 1)} кред)" if lang == 'kk' else f"Резерв ставки достаточен (+{round(free_capacity, 1)} кред)"
-        reasons.append(msg)
-    else:
-        score += 15
-        msg = f"Ішінара бос орын бар (+{round(free_capacity, 1)} кред)" if lang == 'kk' else f"Частичный резерв часов (+{round(free_capacity, 1)} кред)"
-        reasons.append(msg)
+    # Degree / Master's hard gate
+    degree = (teacher.get('degree') or '').lower()
+    if degree_level >= 1 and 'магистрант' in degree:
+        msg = "Магистратураға рұқсат жоқ" if lang == 'kk' else "Нет допуска к магистратуре"
+        return -100, [msg]
 
-    # Semester balance
+    score += 35
+    msg = f"Бос жүктеме көлемі сәйкес (+{round(free_capacity, 1)} кред)" if lang == 'kk' else f"Резерв ставки достаточен (+{round(free_capacity, 1)} кред)"
+    reasons.append(msg)
+
+    # Semester balance (separate 1st & 2nd semester)
     if semester == 1:
-        sem_free = teacher['target_credits_sem1'] - teacher['actual_sem1']
+        sem_target = float(teacher.get('target_credits_sem1') or (target / 2.0))
+        sem_actual = float(teacher.get('actual_sem1') or 0.0)
     else:
-        sem_free = teacher['target_credits_sem2'] - teacher['actual_sem2']
+        sem_target = float(teacher.get('target_credits_sem2') or (target / 2.0))
+        sem_actual = float(teacher.get('actual_sem2') or 0.0)
+    sem_free = sem_target - sem_actual
 
-    if sem_free > 0:
-        score += 20
-        msg = f"{semester}-семестрде жүктеме жеткіліксіз ({round(sem_free, 1)} кред)" if lang == 'kk' else f"В {semester}-м семестре есть дефицит часов ({round(sem_free, 1)} кред)"
+    if sem_free >= required_credits - 0.05:
+        score += 22
+        msg = f"{semester}-семестрде жүктеме жеткіліксіз (+{round(sem_free, 1)} кред)" if lang == 'kk' else f"В {semester}-м семестре есть резерв (+{round(sem_free, 1)} кред)"
+        reasons.append(msg)
+    elif sem_actual + required_credits > sem_target * 1.15:
+        score -= 20
+        msg = f"{semester}-семестрде ауытқу болады" if lang == 'kk' else f"Создаст перекос в {semester}-м семестре"
         reasons.append(msg)
 
     # Competencies
-    comp_text = (teacher['competencies'] or '').lower()
+    comp_text = (teacher.get('competencies') or '').lower()
     disc_text = discipline_name.lower()
 
     keywords = [w for w in re.split(r'[\s,.;()\-]+', disc_text) if len(w) > 3]
-    matches = []
-    for kw in keywords:
-        if kw in comp_text:
-            matches.append(kw)
+    matches = [kw for kw in keywords if kw in comp_text]
 
     if matches:
         score += 30 + (len(matches) * 5)
         msg = f"Сәйкес құзыреттер: {', '.join(matches[:3])}" if lang == 'kk' else f"Совпадение компетенций: {', '.join(matches[:3])}"
         reasons.append(msg)
-    else:
-        if ('информац' in disc_text or 'ақпарат' in disc_text or 'it' in disc_text):
-            score += 15
-            msg = "Жалпы IT/АКТ саласы бойынша сәйкес" if lang == 'kk' else "Соответствие профилю информационных технологий"
-            reasons.append(msg)
+    elif 'информац' in disc_text or 'ақпарат' in disc_text or 'it' in disc_text:
+        score += 12
+        msg = "Жалпы IT/АКТ саласы бойынша сәйкес" if lang == 'kk' else "Соответствие профилю информационных технологий"
+        reasons.append(msg)
 
-    # Degree
-    degree = teacher['degree'] or ''
-    is_senior = any(title in degree.lower() for title in ['к.т.н.', 'т.ғ.к.', 'доцент', 'профессор', 'phd', 'доктор'])
-
-    if degree_level == 1:
+    # Degree bonus for master's
+    is_senior = any(title in degree for title in ['к.т.н.', 'т.ғ.к.', 'доцент', 'профессор', 'phd', 'доктор'])
+    if degree_level >= 1:
         if is_senior:
             score += 20
             msg = "Магистратура үшін ғылыми дәрежесі бар" if lang == 'kk' else "Имеет ученую степень для магистратуры"
@@ -114,11 +122,15 @@ def calculate_match_score(teacher, discipline_name, semester, required_credits, 
             msg = "Магистратураға ғылыми дәреже ұсынылады" if lang == 'kk' else "Для магистратуры рекомендуется наличие ученой степени"
             reasons.append(msg)
 
+    # Staff priority over vacancies
+    if _is_vacancy_teacher(teacher):
+        score = round(score * 0.65)
+
     return score, reasons
 
 def get_recommendations():
     lang = get_current_lang()
-    teachers = get_all_teachers_load()
+    teachers = [dict(t) for t in get_all_teachers_load()]
     unallocated = get_unallocated_items()
 
     recommendations = []
@@ -138,6 +150,7 @@ def get_recommendations():
                     'teacher_id': t['id'],
                     'teacher_name': t['short_name'],
                     'teacher_code': t['code'],
+                    'is_vacancy': _is_vacancy_teacher(t),
                     'score': score,
                     'reasons': reasons,
                     'current_actual': t['actual_year'],
@@ -145,7 +158,7 @@ def get_recommendations():
                     'delta': t['delta']
                 })
 
-        candidates.sort(key=lambda x: x['score'], reverse=True)
+        candidates.sort(key=lambda x: (x['is_vacancy'], -x['score']))
 
         recommendations.append({
             'item': item,
@@ -187,7 +200,8 @@ def get_recommendations():
 
 def auto_allocate_remaining():
     lang = get_current_lang()
-    recs = get_recommendations()
+    teachers = [dict(t) for t in get_all_teachers_load()]
+    unallocated = get_unallocated_items()
     assigned_count = 0
     total_credits_assigned = 0.0
 
@@ -197,20 +211,37 @@ def auto_allocate_remaining():
     role_val = 'Оқытушы (авто)' if lang == 'kk' else 'Преподаватель (авто)'
     status_val = 'Бекітілді' if lang == 'kk' else 'Утверждено'
 
-    for rec in recs['item_recommendations']:
-        item = rec['item']
-        if rec['top_candidates']:
-            best = rec['top_candidates'][0]
-            teacher_id = best['teacher_id']
-            credits_to_assign = item['remaining_credits']
+    for item in unallocated:
+        scored = []
+        for t in teachers:
+            score, _ = calculate_match_score(
+                t,
+                item['discipline_name'],
+                item['semester'],
+                item['remaining_credits'],
+                item['degree_level'],
+            )
+            if score > 0:
+                scored.append((_is_vacancy_teacher(t), -score, t))
+        if not scored:
+            continue
+        scored.sort(key=lambda x: (x[0], x[1]))
+        best_t = scored[0][2]
+        credits_to_assign = item['remaining_credits']
 
-            c.execute("""
-                INSERT INTO assignments (load_item_id, teacher_id, assigned_credits, assigned_hours, role, role_ru, role_kk, status)
-                VALUES (?, ?, ?, ?, ?, 'Преподаватель (авто)', 'Оқытушы (авто)', ?)
-            """, (item['load_item_id'], teacher_id, credits_to_assign, credits_to_assign * 30.0, role_val, status_val))
+        c.execute("""
+            INSERT INTO assignments (load_item_id, teacher_id, assigned_credits, assigned_hours, role, role_ru, role_kk, status)
+            VALUES (?, ?, ?, ?, ?, 'Преподаватель (авто)', 'Оқытушы (авто)', ?)
+        """, (item['load_item_id'], best_t['id'], credits_to_assign, credits_to_assign * 30.0, role_val, status_val))
 
-            assigned_count += 1
-            total_credits_assigned += credits_to_assign
+        best_t['actual_year'] = round(float(best_t['actual_year']) + credits_to_assign, 2)
+        if item['semester'] == 1:
+            best_t['actual_sem1'] = round(float(best_t.get('actual_sem1') or 0.0) + credits_to_assign, 2)
+        else:
+            best_t['actual_sem2'] = round(float(best_t.get('actual_sem2') or 0.0) + credits_to_assign, 2)
+
+        assigned_count += 1
+        total_credits_assigned += credits_to_assign
 
     if assigned_count > 0:
         c.execute("""
