@@ -102,6 +102,21 @@
         </div>`;
     }
 
+    function overloadedTeacherMap() {
+        const map = new Map();
+        (state.teachers || []).forEach((t) => {
+            if (!t.is_vacancy && (t.status === 'overload' || t.year > t.target + 0.05)) {
+                map.set(t.id, t);
+            }
+        });
+        return map;
+    }
+
+    function streamHasIssue(s, overMap) {
+        if (s.status !== 'full' || s.has_vacancy) return true;
+        return (s.allocations || []).some((a) => overMap.has(a.teacher_id));
+    }
+
     function renderHeader() {
         const topbar = document.getElementById('appTopbar');
         const toolbar = document.getElementById('topToolbar');
@@ -123,9 +138,12 @@
         const filterBtn = document.getElementById('filterBtn');
         let defs, cur, action;
         if (state.tab === 'streams') {
+            const overMap = overloadedTeacherMap();
             const free = state.streams.filter((s) => s.status !== 'full').length;
+            const issues = state.streams.filter((s) => streamHasIssue(s, overMap)).length;
             defs = [
                 ['all', tr('f_all'), state.streams.length],
+                ['issues', tr('f_issues'), issues],
                 ['free', tr('f_free'), free],
                 ['assigned', tr('f_assigned'), state.streams.length - free],
             ];
@@ -177,11 +195,13 @@
 
     function filteredStreams() {
         const q = state.search.toLowerCase().trim();
+        const overMap = overloadedTeacherMap();
         return state.streams.filter((s) => {
             if (q) {
                 const hay = `${s.discipline} ${s.groups} ${s.allocations.map((a) => `${a.short_name} ${a.code}`).join(' ')}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
+            if (state.streamStatus === 'issues' && !streamHasIssue(s, overMap)) return false;
             if (state.streamStatus === 'free' && s.status === 'full') return false;
             if (state.streamStatus === 'assigned' && s.status !== 'full') return false;
             if (state.streamSem && String(s.semester) !== String(state.streamSem)) return false;
@@ -247,6 +267,15 @@
             const sameShape = nextLists.length === curLists.length &&
                 curLists.every((node, i) => node.getAttribute('data-auto-animate') === nextLists[i].getAttribute('data-auto-animate'));
             if (sameShape) {
+                const curGuide = el.querySelector('.guide-banner');
+                const nextGuide = tpl.content.querySelector('.guide-banner');
+                if (curGuide && nextGuide && curGuide.outerHTML !== nextGuide.outerHTML) {
+                    curGuide.replaceWith(nextGuide);
+                } else if (!curGuide && nextGuide) {
+                    el.prepend(nextGuide);
+                } else if (curGuide && !nextGuide) {
+                    curGuide.remove();
+                }
                 const curBar = el.querySelector('.section-bar');
                 const nextBar = tpl.content.querySelector('.section-bar');
                 if (curBar && nextBar && curBar.outerHTML !== nextBar.outerHTML) {
@@ -324,7 +353,10 @@
         if (state.authStatus !== 'ok') { el.innerHTML = renderDevLoginScreen(); return; }
         let patchedInPlace = false;
         if (!state.perms.has('view_all')) { el.innerHTML = renderTeacherHomeScreen(); }
-        else if (state.tab === 'streams') patchedInPlace = applyListHtml(el, renderStreamsView(), 'data-sid');
+        else if (state.tab === 'streams') {
+            const grouped = state.streamViewMode === 'grouped' && !(state.bulkMode && state.bulkScope === 'streams');
+            patchedInPlace = applyListHtml(el, renderStreamsView(), grouped ? 'data-dgk' : 'data-sid');
+        }
         else if (state.tab === 'teachers') patchedInPlace = applyListHtml(el, renderTeachersView(), 'data-tid');
         else if (state.tab === 'balance') patchedInPlace = applySegmentedTabHtml(el, renderBalanceView(), 'balance', 'balanceTabBody');
         else patchedInPlace = applySegmentedTabHtml(el, renderHubView(), 'hub', 'hubTabBody');
@@ -340,9 +372,41 @@
         }
     }
 
+    function renderNextStepGuide(overMap) {
+        if (!state.perms.has('assign') || state.bulkMode || state.search.trim()) return '';
+        const freeCnt = state.streams.filter((s) => s.status !== 'full').length;
+        const overCnt = overMap.size;
+        if (!freeCnt && !overCnt) {
+            return `
+            <div class="guide-banner ok">
+                <div class="guide-banner-main">
+                    <div class="guide-banner-text c-ok">${esc(tr('guide_all_good'))}</div>
+                </div>
+            </div>`;
+        }
+        const parts = [];
+        if (freeCnt) parts.push(`${freeCnt} ${tr('guide_free_part')}`);
+        if (overCnt) parts.push(`${overCnt} ${tr('guide_over_part')}`);
+        const ctaHtml = freeCnt && state.streamStatus !== 'free'
+            ? `<button type="button" class="btn btn-primary btn-xs" data-action="stream-status" data-val="free">${esc(tr('guide_btn_free'))}</button>`
+            : (overCnt ? `<button type="button" class="btn btn-soft btn-xs" data-action="guide-goto-balance">${esc(tr('guide_btn_balance'))}</button>` : '');
+        return `
+        <div class="guide-banner">
+            <div class="guide-banner-main">
+                <div class="guide-banner-eyebrow">
+                    <span class="dot ${overCnt ? 'dot-err' : 'dot-warn'}"></span>
+                    <span>${esc(tr('guide_title'))}</span>
+                </div>
+                <div class="guide-banner-text num">${esc(parts.join(' · '))}</div>
+            </div>
+            ${ctaHtml}
+        </div>`;
+    }
+
     function renderStreamsView() {
         const list = filteredStreams();
         const canAssign = state.perms.has('assign');
+        const overMap = overloadedTeacherMap();
 
         const activeTags = [];
         if (state.streamSem) activeTags.push(`${state.streamSem} ${tr('sem')} ×`);
@@ -354,7 +418,10 @@
         const plusSvg = icon('plus', 18, '', 2.3);
         const checkSvg = icon('check', 13, '', 2.6);
         const inStreamBulk = state.bulkMode && state.bulkScope === 'streams';
+        const isGrouped = state.streamViewMode === 'grouped' && !inStreamBulk;
         const allVisSelected = list.length > 0 && list.every((s) => state.bulkIds.has(s.id));
+
+        const guideHtml = renderNextStepGuide(overMap);
 
         let topStrip = '';
         if (canAssign && inStreamBulk) {
@@ -373,22 +440,27 @@
                     <span class="num">${esc(tr('streams_found'))}: <strong>${list.length}</strong></span>
                     ${tagsHtml}
                 </div>
-                ${canAssign ? `
-                <button type="button" class="sec-icon-btn" data-action="open-stream-form" aria-label="${esc(tr('add_stream'))}">
-                    ${plusSvg}
-                </button>` : ''}
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <button type="button" class="view-mode-btn" data-action="toggle-stream-view">
+                        ${esc(isGrouped ? tr('view_grouped') : tr('view_flat'))} ▾
+                    </button>
+                    ${canAssign ? `
+                    <button type="button" class="sec-icon-btn" data-action="open-stream-form" aria-label="${esc(tr('add_stream'))}">
+                        ${plusSvg}
+                    </button>` : ''}
+                </div>
             </div>`;
         }
 
         if (!list.length) {
-            return `${topStrip}<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
+            return `${guideHtml}${topStrip}<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
         }
 
         const semOrder = [...new Set(list.map((s) => s.semester))].sort((a, b) => a - b);
         const showGroupHeaders = semOrder.length > 1;
         const trashSvg = icon('trash', 14, '', 2);
 
-        const renderStreamCard = (s) => {
+        const renderStreamCard = (s, compact = false) => {
             const sel = inStreamBulk && state.bulkIds.has(s.id);
             let allocHtml = '';
             if (!s.allocations.length) {
@@ -396,11 +468,16 @@
             } else {
                 const shown = s.allocations.slice(0, 2);
                 const hiddenCnt = s.allocations.length - shown.length;
-                allocHtml = shown.map((a) => `
-                    <span class="teacher-chip ${a.is_vacancy ? 'vacancy' : ''}">
-                        <span class="dot ${a.is_vacancy ? 'dot-warn' : 'dot-ok'}"></span>
-                        ${esc(a.short_name)}${s.is_split || s.status === 'partial' ? ` · <span class="num">${fmt(a.credits)}</span>` : ''}
-                    </span>`).join('');
+                allocHtml = shown.map((a) => {
+                    const overT = overMap.get(a.teacher_id);
+                    const chipCls = overT ? 'over' : (a.is_vacancy ? 'vacancy' : '');
+                    const dotCls = overT ? 'dot-err' : (a.is_vacancy ? 'dot-warn' : 'dot-ok');
+                    return `
+                    <span class="teacher-chip ${chipCls}">
+                        <span class="dot ${dotCls}"></span>
+                        ${esc(a.short_name)}${overT ? ` <span class="num">${overT.percent}%</span>` : (s.is_split || s.status === 'partial' ? ` · <span class="num">${fmt(a.credits)}</span>` : '')}
+                    </span>`;
+                }).join('');
                 if (hiddenCnt > 0) {
                     allocHtml += `<span class="teacher-chip num c-accent">+${hiddenCnt} ${esc(tr('more_teachers'))}</span>`;
                 }
@@ -419,6 +496,16 @@
                     <div class="stream-row">
                         ${inStreamBulk ? `<div class="bulk-check">${sel ? checkSvg : ''}</div>` : ''}
                         <div class="stream-body">
+                            ${compact ? `
+                            <div class="stream-head">
+                                <div class="t-md fw-6">${esc(s.groups)}</div>
+                                <span class="pill ${s.with_lecture ? 'pill-lec' : 'pill-lab'}">${esc(s.with_lecture ? tr('lec_badge') : tr('lab_badge'))}</span>
+                            </div>
+                            <div class="meta-line num">
+                                <span><strong>${fmt(s.credits)}</strong> ${esc(tr('cr'))} · ${s.hours} ${esc(tr('hr'))}</span>
+                                ${s.level >= 1 ? `<span class="pill pill-mag">${esc(tr('mag_badge'))}</span>` : ''}
+                            </div>
+                            ` : `
                             <div class="stream-head">
                                 <div class="stream-title">${esc(s.discipline)}</div>
                                 <span class="pill ${s.with_lecture ? 'pill-lec' : 'pill-lab'}">${esc(s.with_lecture ? tr('lec_badge') : tr('lab_badge'))}</span>
@@ -428,7 +515,7 @@
                                 <span><strong>${fmt(s.credits)}</strong> ${esc(tr('cr'))} · ${s.hours} ${esc(tr('hr'))}</span>
                                 ${!showGroupHeaders ? `<span>· ${s.semester} ${esc(tr('sem'))}</span>` : ''}
                                 ${s.level >= 1 ? `<span class="pill pill-mag">${esc(tr('mag_badge'))}</span>` : ''}
-                            </div>
+                            </div>`}
                             <div class="alloc-footer">
                                 <div class="alloc-chips">${allocHtml}</div>
                                 ${canAssign && !inStreamBulk ? `<span class="ios-chev">›</span>` : ''}
@@ -439,17 +526,67 @@
             </article>`;
         };
 
+        const renderGroupedSection = (items, sem) => {
+            const byDisc = new Map();
+            items.forEach((s) => {
+                const k = `${sem}:${s.discipline}`;
+                if (!byDisc.has(k)) byDisc.set(k, { key: k, discipline: s.discipline, level: s.level, items: [] });
+                byDisc.get(k).items.push(s);
+            });
+            const autoOpen = Boolean(state.search.trim()) || state.streamStatus === 'issues' || state.streamStatus === 'free';
+            const chevSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
+            return Array.from(byDisc.values()).map((g) => {
+                const totalCr = g.items.reduce((a, x) => a + x.credits, 0);
+                const assignedCr = g.items.reduce((a, x) => a + x.assigned, 0);
+                const pct = totalCr ? Math.min(100, Math.round((assignedCr / totalCr) * 100)) : 0;
+                const hasFree = g.items.some((x) => x.status !== 'full');
+                const hasOver = g.items.some((x) => (x.allocations || []).some((a) => overMap.has(a.teacher_id)));
+                const hasVac = g.items.some((x) => x.has_vacancy);
+                const dotCls = hasOver ? 'dot-err' : (hasFree || hasVac ? 'dot-warn' : 'dot-ok');
+                const barColor = hasOver ? 'var(--err)' : (hasFree ? 'var(--warn)' : 'var(--ok)');
+                const isOpen = autoOpen || state.expandedDiscs.has(g.key) || g.items.length === 1;
+                return `
+                <article class="disc-group ${isOpen ? 'open' : ''}" data-dgk="${esc(g.key)}">
+                    <button type="button" class="disc-head" data-action="toggle-disc-group" data-dgk="${esc(g.key)}">
+                        <div class="disc-head-body">
+                            <div class="disc-title-row">
+                                <span class="dot ${dotCls}"></span>
+                                <span class="disc-title">${esc(g.discipline)}</span>
+                            </div>
+                            <div class="disc-meta num">
+                                <span>${g.items.length} ${esc(tr('streams_short'))}</span>
+                                <span>·</span>
+                                <span>${fmt(assignedCr)} / ${fmt(totalCr)} ${esc(tr('cr'))}</span>
+                                ${g.level >= 1 ? `<span class="pill pill-mag">${esc(tr('mag_badge'))}</span>` : ''}
+                            </div>
+                            <div class="disc-mini-bar"><span style="width:${pct}%;background:${barColor};"></span></div>
+                        </div>
+                        <span class="disc-chev">${chevSvg}</span>
+                    </button>
+                    <div class="disc-body-wrap">
+                        <div class="disc-body-inner">
+                            <div class="disc-sub-list">
+                                ${g.items.map((s) => `<div class="disc-sub-item">${renderStreamCard(s, true)}</div>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+                </article>`;
+            }).join('');
+        };
+
         const bodyHtml = showGroupHeaders
             ? semOrder.map((sem) => {
                 const items = list.filter((s) => s.semester === sem);
+                const animName = isGrouped ? `disc-sem-${sem}` : `streams-sem-${sem}`;
+                const inner = isGrouped ? renderGroupedSection(items, sem) : items.map((s) => renderStreamCard(s, false)).join('');
                 return `<section class="list-section">
                     <div class="sticky-head"><span>${sem} ${esc(tr('sem'))}</span><span class="num">${items.length}</span></div>
-                    <div class="list-items" data-auto-animate="streams-sem-${sem}">${items.map(renderStreamCard).join('')}</div>
+                    <div class="list-items" data-auto-animate="${animName}">${inner}</div>
                 </section>`;
             }).join('')
-            : `<div class="list-items" data-auto-animate="streams-flat">${list.map(renderStreamCard).join('')}</div>`;
+            : `<div class="list-items" data-auto-animate="${isGrouped ? 'disc-flat' : 'streams-flat'}">${isGrouped ? renderGroupedSection(list, semOrder[0] || 1) : list.map((s) => renderStreamCard(s, false)).join('')}</div>`;
 
-        return topStrip + bodyHtml;
+        return guideHtml + topStrip + bodyHtml;
     }
 
     function filteredTeachers() {

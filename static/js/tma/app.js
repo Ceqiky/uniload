@@ -126,6 +126,8 @@
         streamStatus: 'all',
         streamSem: '',
         streamSplit: false,
+        streamViewMode: (() => { try { return localStorage.getItem('uniload_stream_view') || 'grouped'; } catch (_) { return 'grouped'; } })(),
+        expandedDiscs: new Set(),
         balTab: 'recs',
         a4Zoom: 1,
         teacherFilter: 'all',
@@ -1560,6 +1562,27 @@
                 state.search = '';
                 renderAll();
                 document.getElementById('appScroll')?.scrollTo({ top: 0 });
+            } else if (act === 'guide-goto-balance') {
+                haptic.select();
+                state.tab = 'balance';
+                state.balTab = 'recs';
+                renderAll();
+                document.getElementById('appScroll')?.scrollTo({ top: 0 });
+            } else if (act === 'toggle-stream-view') {
+                haptic.select();
+                state.streamViewMode = state.streamViewMode === 'grouped' ? 'flat' : 'grouped';
+                try { localStorage.setItem('uniload_stream_view', state.streamViewMode); } catch (_) {}
+                renderMain();
+            } else if (act === 'toggle-disc-group') {
+                haptic.select();
+                const dgk = actEl.dataset.dgk;
+                const card = actEl.closest('.disc-group');
+                if (dgk && card) {
+                    const willOpen = !card.classList.contains('open');
+                    card.classList.toggle('open', willOpen);
+                    if (willOpen) state.expandedDiscs.add(dgk);
+                    else state.expandedDiscs.delete(dgk);
+                }
             } else if (act === 'apply-inbox-req') {
                 haptic.tap('medium');
                 const d = await api(`/api/tma/inbox/${actEl.dataset.id}/apply`, { method: 'POST' });

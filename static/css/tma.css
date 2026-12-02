@@ -2272,6 +2272,174 @@ html.kb-open .app-scroll {
     animation: tabBodyEnter 0.20s var(--spring-out) both;
 }
 
+/* Beginner Next-Step Guide Banner */
+.guide-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--surface);
+    border: 0.5px solid var(--sep);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    margin-bottom: 10px;
+}
+.guide-banner.ok {
+    background: color-mix(in srgb, var(--ok) 9%, var(--surface));
+    border-color: color-mix(in srgb, var(--ok) 28%, transparent);
+}
+.guide-banner-main {
+    min-width: 0;
+    flex: 1;
+}
+.guide-banner-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    color: var(--muted);
+    margin-bottom: 2px;
+}
+.guide-banner-text {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+}
+
+/* Discipline Accordion Group (iOS Grouped Inset Style) */
+.disc-group {
+    background: var(--surface);
+    border: 0.5px solid var(--sep);
+    border-radius: var(--radius-md);
+    margin-bottom: 8px;
+    overflow: hidden;
+}
+.disc-head {
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 12px 14px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    transition: background-color 0.14s ease;
+}
+.disc-head:active {
+    background: var(--surface-2);
+}
+.disc-head-body {
+    min-width: 0;
+    flex: 1;
+}
+.disc-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.disc-title {
+    font-size: var(--fs-md);
+    font-weight: 600;
+    letter-spacing: -0.2px;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+}
+.disc-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: var(--fs-xs);
+    color: var(--muted);
+}
+.disc-mini-bar {
+    height: 3px;
+    border-radius: 99px;
+    background: var(--surface-2);
+    margin-top: 7px;
+    overflow: hidden;
+}
+.disc-mini-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: 99px;
+    transition: width 0.32s var(--spring);
+}
+.disc-chev {
+    color: var(--muted);
+    flex-shrink: 0;
+    transition: transform 0.24s var(--spring);
+    display: inline-flex;
+    align-items: center;
+}
+.disc-group.open .disc-chev {
+    transform: rotate(90deg);
+}
+.disc-body-wrap {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.24s var(--spring);
+}
+.disc-group.open .disc-body-wrap {
+    grid-template-rows: 1fr;
+}
+.disc-body-inner {
+    overflow: hidden;
+}
+.disc-sub-list {
+    border-top: 0.5px solid var(--sep);
+    background: color-mix(in srgb, var(--bg) 45%, var(--surface));
+}
+.disc-sub-item {
+    border-bottom: 0.5px solid var(--sep);
+    background: transparent;
+}
+.disc-sub-item:last-child {
+    border-bottom: none;
+}
+.disc-sub-item .swipe-card {
+    border: none;
+    border-radius: 0;
+    margin-bottom: 0;
+    background: transparent;
+}
+.disc-sub-item .stream-cell {
+    background: transparent;
+    padding: 10px 14px;
+}
+
+.view-mode-btn {
+    border: none;
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+    transition: transform 0.12s ease, background-color 0.15s ease;
+}
+.view-mode-btn:active { transform: scale(0.95); }
+
+.teacher-chip.over {
+    background: var(--pill-free-bg);
+    color: var(--pill-free-fg);
+}
+
 /* Respect system "Reduce Motion" */
 @media (prefers-reduced-motion: reduce) {
     .screen.animate .card, .screen.animate .swipe-card, .screen.animate .kpi-box,
@@ -2283,6 +2451,7 @@ html.kb-open .app-scroll {
     }
     .sheet, .backdrop, .card, .btn, .btn-soft, .chip, .choice-pill, .icon-btn,
     .sec-icon-btn, .bulk-icon-btn, .segmented button, .seg-lang button, .seg-thumb,
-    .swipe-del-btn, .swipe-del-btn svg, .bulk-check, .select-all-box { transition-duration: 0.01ms; }
+    .swipe-del-btn, .swipe-del-btn svg, .bulk-check, .select-all-box,
+    .disc-body-wrap, .disc-chev { transition-duration: 0.01ms; }
 }
 
