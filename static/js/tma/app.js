@@ -678,16 +678,32 @@
                 }
                 if (!state.perms.has('assign')) return;
                 haptic.tap();
-                const sPreview = state.streams.find((x) => x.id === id);
-                openSheet({
-                    type: 'loading',
-                    kind: 'stream',
-                    title: sPreview?.discipline || '',
-                    subtitle: sPreview ? `${sPreview.groups} · ${fmt(sPreview.credits)} ${tr('cr')} · ${sPreview.semester} ${tr('sem')}` : '',
-                });
+                const sLocal = state.streams.find((x) => x.id === id);
+                if (sLocal) {
+                    openSheet({
+                        type: 'stream',
+                        mode: 'quick',
+                        stream: sLocal,
+                        top: [],
+                        all: [],
+                        loadingCandidates: true,
+                        replaceTid: null,
+                        rows: sLocal.allocations.map((a) => ({ ...a })),
+                        q: '',
+                    });
+                } else {
+                    openSheet({ type: 'loading', kind: 'stream' });
+                }
                 try {
                     const d = await api(`/api/tma/stream/${id}/candidates`);
-                    if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
+                    if (state.sheetOpen && state.sheetCtx?.type === 'stream' && state.sheetCtx.stream?.id === id) {
+                        state.sheetCtx.stream = d.stream;
+                        state.sheetCtx.top = d.top;
+                        state.sheetCtx.all = d.all;
+                        state.sheetCtx.loadingCandidates = false;
+                        if (!state.sheetCtx.rows.length) state.sheetCtx.rows = d.stream.allocations.map((a) => ({ ...a }));
+                        renderSheet();
+                    } else if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
                         openSheet({
                             type: 'stream',
                             mode: 'quick',
@@ -1356,17 +1372,41 @@
                     return;
                 }
                 haptic.tap();
-                const sPreview = state.streams.find((x) => x.id === id)
-                    || (state.sheetCtx?.streams || []).find((x) => x.id === id);
-                openSheet({
-                    type: 'loading',
-                    kind: 'stream',
-                    title: sPreview?.discipline || '',
-                    subtitle: sPreview ? `${sPreview.groups} · ${sPreview.semester} ${tr('sem')}` : '',
-                });
+                const sLocal = state.streams.find((x) => x.id === id);
+                const fromTid = Number(actEl.dataset.tid) || null;
+                if (sLocal) {
+                    const hasFrom = fromTid && sLocal.allocations.some((a) => a.teacher_id === fromTid);
+                    openSheet({
+                        type: 'stream',
+                        mode: 'quick',
+                        stream: sLocal,
+                        top: [],
+                        all: [],
+                        loadingCandidates: true,
+                        replaceTid: hasFrom ? fromTid : (sLocal.allocations[0]?.teacher_id || null),
+                        rows: sLocal.allocations.map((a) => ({ ...a })),
+                        q: '',
+                    });
+                } else {
+                    const sPreview = (state.sheetCtx?.streams || []).find((x) => x.id === id);
+                    openSheet({
+                        type: 'loading',
+                        kind: 'stream',
+                        title: sPreview?.discipline || '',
+                        subtitle: sPreview ? `${sPreview.groups} · ${sPreview.semester} ${tr('sem')}` : '',
+                    });
+                }
                 try {
                     const d = await api(`/api/tma/stream/${id}/candidates`);
-                    if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
+                    if (state.sheetOpen && state.sheetCtx?.type === 'stream' && state.sheetCtx.stream?.id === id) {
+                        state.sheetCtx.stream = d.stream;
+                        state.sheetCtx.top = d.top;
+                        state.sheetCtx.all = d.all;
+                        state.sheetCtx.loadingCandidates = false;
+                        if (!state.sheetCtx.replaceTid) state.sheetCtx.replaceTid = d.stream.allocations[0]?.teacher_id || null;
+                        if (!state.sheetCtx.rows.length) state.sheetCtx.rows = d.stream.allocations.map((a) => ({ ...a }));
+                        renderSheet();
+                    } else if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
                         openSheet({
                             type: 'stream',
                             mode: 'quick',
