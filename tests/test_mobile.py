@@ -69,7 +69,8 @@ class TestTMAAndRBAC(unittest.TestCase):
         r = self.client.get('/mobile')
         self.assertEqual(r.status_code, 200)
         self.assertIn(b'UniLoad', r.data)
-        self.assertIn(b'/static/js/tma.js', r.data)
+        for mod in (b'i18n.js', b'views.js', b'sheets.js', b'gestures.js', b'app.js'):
+            self.assertIn(b'/static/js/tma/' + mod, r.data)
 
     def test_02_forged_or_expired_initdata_rejected(self):
         # Forged signature -> treated as anonymous, 401 on protected endpoint
