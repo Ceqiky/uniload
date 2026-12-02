@@ -44,6 +44,8 @@ from services.workload_ops import (
     OpError,
     apply_plan,
     bulk_assign,
+    bulk_delete_streams,
+    bulk_delete_teachers,
     candidates_for,
     create_request,
     delete_stream,
@@ -61,6 +63,7 @@ from services.workload_ops import (
     suggestions,
     teacher_home,
     transfer_share,
+    unassign_teacher_streams,
     update_department_settings,
 )
 
@@ -677,6 +680,34 @@ def api_teacher_delete(tid):
     return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
 
 
+@tma_bp.route('/teachers/bulk-delete', methods=['POST'])
+@require_perm('assign')
+def api_teachers_bulk_delete():
+    data = request.get_json(silent=True) or {}
+    teacher_ids = data.get('teacher_ids') or []
+    cnt = bulk_delete_teachers(teacher_ids, _actor(g.auth_payload))
+    notify_action(
+        g.auth_payload,
+        f"🗑 <b>Массовое удаление ППС</b>: {cnt} карт.\n👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, 'deleted': cnt, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/teachers/<int:tid>/unassign', methods=['POST'])
+@require_perm('assign')
+def api_teacher_unassign(tid):
+    data = request.get_json(silent=True) or {}
+    item_ids = data.get('item_ids') or []
+    t_name = describe_teacher(tid)
+    snap = unassign_teacher_streams(tid, item_ids, _actor(g.auth_payload))
+    notify_action(
+        g.auth_payload,
+        f"↩️ <b>Снята нагрузка</b>: {t_name} ({len(item_ids)} поток.)\n👤 {_esc(_actor(g.auth_payload))}",
+        target_teacher_ids=[tid],
+    )
+    return jsonify({'ok': True, 'undo': snap, **_build_bootstrap(get_current_lang())})
+
+
 @tma_bp.route('/streams', methods=['POST'])
 @tma_bp.route('/streams/<int:iid>', methods=['POST'])
 @require_perm('assign')
@@ -701,6 +732,19 @@ def api_stream_delete(iid):
         f"🗑 <b>Удалён поток</b>: {desc}\n👤 {_esc(_actor(g.auth_payload))}",
     )
     return jsonify({'ok': True, **_build_bootstrap(get_current_lang())})
+
+
+@tma_bp.route('/streams/bulk-delete', methods=['POST'])
+@require_perm('assign')
+def api_streams_bulk_delete():
+    data = request.get_json(silent=True) or {}
+    item_ids = data.get('item_ids') or []
+    cnt = bulk_delete_streams(item_ids, _actor(g.auth_payload))
+    notify_action(
+        g.auth_payload,
+        f"🗑 <b>Массовое удаление потоков</b>: {cnt} шт.\n👤 {_esc(_actor(g.auth_payload))}",
+    )
+    return jsonify({'ok': True, 'deleted': cnt, **_build_bootstrap(get_current_lang())})
 
 
 @tma_bp.route('/department', methods=['POST'])

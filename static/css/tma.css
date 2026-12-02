@@ -347,8 +347,14 @@ html.kb-open .app-scroll {
     -webkit-touch-callout: none;
 }
 .card.tap:active { transform: scale(0.986); }
-.card.selected {
+.card.selected,
+.swipe-card.selected {
     border: 1.5px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+.swipe-card.selected .stream-cell,
+.swipe-card.selected .teacher-cell,
+.swipe-card.selected .teacher-stream-cell {
     background: color-mix(in srgb, var(--accent) 7%, var(--surface));
 }
 
@@ -365,7 +371,8 @@ html.kb-open .app-scroll {
     font-size: var(--fs-xs);
     font-weight: 700;
 }
-.card.selected .bulk-check { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.card.selected .bulk-check,
+.swipe-card.selected .bulk-check { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 
 .stream-body { flex: 1; min-width: 0; }
 .stream-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
@@ -665,6 +672,16 @@ html.kb-open .app-scroll {
     transform: translateY(0);
     opacity: 1;
     pointer-events: auto;
+}
+.bulk-bar.over-sheet {
+    z-index: 330;
+    bottom: calc(14px + var(--safe-bottom));
+}
+.bulk-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
 }
 
 /* Bottom Tab Bar */
@@ -1085,7 +1102,9 @@ html.kb-open .app-scroll {
     pointer-events: auto;
 }
 .user-cell,
-.teacher-cell {
+.teacher-cell,
+.stream-cell,
+.teacher-stream-cell {
     position: relative;
     z-index: 2;
     background: var(--surface);
@@ -1094,6 +1113,19 @@ html.kb-open .app-scroll {
     touch-action: pan-y;
     -webkit-user-select: none;
     user-select: none;
+}
+.stream-cell {
+    padding: 13px 14px;
+}
+.teacher-stream-cell {
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.sheet-swipe-card {
+    margin-bottom: 6px;
+    border-radius: var(--radius-sm);
 }
 .user-cell {
     padding: 10px 12px;
