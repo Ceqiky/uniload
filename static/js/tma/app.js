@@ -15,6 +15,7 @@
         trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
         pencil: '<path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/>',
         chevronLeft: '<polyline points="15 18 9 12 15 6"/>',
+        chevronRight: '<polyline points="9 18 15 12 9 6"/>',
         x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
         check: '<polyline points="20 6 9 17 4 12"/>',
         plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
@@ -502,7 +503,7 @@
         showIosConfirm,
         showOverCapDialog,
         updateSplitDom,
-        renderDiscSuggestionsHtml,
+        renderDiscPickerBody,
         resetSwipeCard,
         openSheet,
         closeSheet,
@@ -733,7 +734,7 @@
                 haptic.tap();
                 openSheet({
                     type: 'stream-form',
-                    form: { id: null, discipline_ru: '', discipline_kk: '', groups: '', students: 25, credits: 5, semester: 1, with_lecture: true, level: 0 },
+                    form: { id: null, discipline_ru: '', discipline_kk: '', groups: '', students: 25, credits: 5, semester: 1, with_lecture: true, level: 0, customDisc: false },
                 });
             } else if (act === 'open-stream-form-for-disc') {
                 haptic.tap();
@@ -750,23 +751,52 @@
                         semester: sample ? sample.semester : 1,
                         with_lecture: sample ? Boolean(sample.with_lecture) : true,
                         level: sample ? Number(sample.level || 0) : 0,
+                        customDisc: false,
                     },
                 });
-            } else if (act === 'sf-pick-disc') {
-                haptic.select();
-                const sample = state.streams.find((x) => x.id === Number(actEl.dataset.sid));
+            } else if (act === 'open-disc-picker') {
+                haptic.tap();
                 const f = state.sheetCtx?.form;
-                if (sample && f) {
-                    f.discipline_ru = sample.discipline_ru || sample.discipline;
-                    f.discipline_kk = sample.discipline_kk || sample.discipline;
+                if (f) {
+                    f.discipline_ru = document.getElementById('sfDiscRu')?.value ?? f.discipline_ru;
+                    f.discipline_kk = document.getElementById('sfDiscKk')?.value ?? f.discipline_kk;
                     f.groups = document.getElementById('sfGroups')?.value ?? f.groups;
                     f.students = Number(document.getElementById('sfStudents')?.value) || f.students;
-                    f.credits = Number(document.getElementById('sfCredits')?.value) || sample.credits || f.credits;
-                    f.semester = sample.semester;
-                    f.with_lecture = Boolean(sample.with_lecture);
-                    f.level = Number(sample.level || 0);
-                    renderSheet();
+                    f.credits = Number(document.getElementById('sfCredits')?.value) || f.credits;
                 }
+                openSheet({
+                    type: 'disc-picker',
+                    q: '',
+                    current: f?.discipline_ru || '',
+                });
+            } else if (act === 'disc-picker-select') {
+                haptic.select();
+                const sample = state.streams.find((x) => x.id === Number(actEl.dataset.sid));
+                const parent = state.sheetStack[state.sheetStack.length - 1]?.ctx;
+                if (sample && parent?.type === 'stream-form' && parent.form) {
+                    const pf = parent.form;
+                    pf.discipline_ru = sample.discipline_ru || sample.discipline;
+                    pf.discipline_kk = sample.discipline_kk || sample.discipline;
+                    pf.credits = sample.credits || pf.credits;
+                    pf.semester = sample.semester;
+                    pf.with_lecture = Boolean(sample.with_lecture);
+                    pf.level = Number(sample.level || 0);
+                    pf.customDisc = false;
+                }
+                closeSheet();
+            } else if (act === 'disc-picker-new') {
+                haptic.tap();
+                const q = (document.getElementById('discPickerSearch')?.value || state.sheetCtx?.q || '').trim();
+                const parent = state.sheetStack[state.sheetStack.length - 1]?.ctx;
+                if (parent?.type === 'stream-form' && parent.form) {
+                    const pf = parent.form;
+                    if (q) {
+                        pf.discipline_ru = q;
+                        pf.discipline_kk = '';
+                    }
+                    pf.customDisc = true;
+                }
+                closeSheet();
             } else if (act === 'edit-current-stream') {
                 haptic.tap();
                 const s = state.sheetCtx.stream;
@@ -782,6 +812,7 @@
                         semester: s.semester,
                         with_lecture: s.with_lecture,
                         level: s.level,
+                        customDisc: true,
                     },
                 });
             } else if (act === 'sf-pick') {
@@ -800,12 +831,19 @@
             } else if (act === 'save-stream-form') {
                 haptic.tap('medium');
                 const f = state.sheetCtx.form;
+                const discRu = (document.getElementById('sfDiscRu')?.value ?? f.discipline_ru ?? '').trim();
+                const discKk = (document.getElementById('sfDiscKk')?.value ?? f.discipline_kk ?? '').trim();
+                if (!discRu) {
+                    haptic.err();
+                    showToast(tr('disc_pick_ph'));
+                    return;
+                }
                 const payload = {
-                    discipline_ru: document.getElementById('sfDiscRu').value,
-                    discipline_kk: document.getElementById('sfDiscKk').value,
-                    groups: document.getElementById('sfGroups').value,
-                    students: Number(document.getElementById('sfStudents').value) || 25,
-                    credits: Number(document.getElementById('sfCredits').value) || 5,
+                    discipline_ru: discRu,
+                    discipline_kk: discKk,
+                    groups: document.getElementById('sfGroups')?.value ?? f.groups ?? '',
+                    students: Number(document.getElementById('sfStudents')?.value) || 25,
+                    credits: Number(document.getElementById('sfCredits')?.value) || 5,
                     semester: Number(f.semester) || 1,
                     with_lecture: Boolean(f.with_lecture),
                     level: Number(f.level) || 0,
@@ -1837,11 +1875,11 @@
             if (box) {
                 box.innerHTML = renderSheetCandidatesHtml(state.sheetCtx);
             }
-        } else if (e.target.dataset.action === 'sf-disc-input' && state.sheetCtx?.type === 'stream-form') {
-            state.sheetCtx.form.discipline_ru = e.target.value;
-            const box = document.getElementById('sfDiscSuggestBox');
+        } else if (e.target.dataset.action === 'disc-picker-search' && state.sheetCtx?.type === 'disc-picker') {
+            state.sheetCtx.q = e.target.value;
+            const box = document.getElementById('discPickerBody');
             if (box) {
-                box.innerHTML = renderDiscSuggestionsHtml(e.target.value, state.sheetCtx.form.semester);
+                box.innerHTML = renderDiscPickerBody(e.target.value, state.sheetCtx.current || '');
             }
         } else if (e.target.dataset.action === 'split-input' && state.sheetCtx) {
             const idx = Number(e.target.dataset.idx);

@@ -1055,9 +1055,12 @@ html.kb-open .app-scroll {
 .sheet-scroll {
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 2px 16px calc(22px + var(--safe-bottom));
+    padding: 0 16px calc(22px + var(--safe-bottom));
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;
+}
+.sheet-scroll.has-sticky-foot {
+    padding-bottom: 0;
 }
 
 /* iOS push/pop horizontal slide transitions inside bottomSheet */
@@ -2420,13 +2423,11 @@ html[data-theme="dark"] .dock-search-pill {
 /* Sticky Sheet Header & Footer + Grouped Form Sections */
 .sheet-sticky-head {
     position: sticky;
-    top: 0;
+    top: -1px;
     z-index: 25;
-    margin: -2px -16px 12px;
-    padding: 4px 16px 10px;
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    margin: 0 -16px 12px;
+    padding: 5px 16px 10px;
+    background: var(--surface);
     border-bottom: 0.5px solid var(--sep);
 }
 .sheet-sticky-head .sheet-title-row {
@@ -2434,19 +2435,16 @@ html[data-theme="dark"] .dock-search-pill {
 }
 .sheet-sticky-sub {
     margin-top: 3px;
-    padding-left: 40px;
     font-size: var(--fs-sm);
     color: var(--muted);
 }
 .sheet-sticky-foot {
     position: sticky;
-    bottom: 0;
+    bottom: -1px;
     z-index: 25;
-    margin: 14px -16px calc(-22px - var(--safe-bottom));
-    padding: 10px 16px calc(16px + var(--safe-bottom));
-    background: color-mix(in srgb, var(--surface) 94%, transparent);
-    backdrop-filter: saturate(180%) blur(20px);
-    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    margin: 14px -16px 0;
+    padding: 10px 16px calc(17px + var(--safe-bottom));
+    background: var(--surface);
     border-top: 0.5px solid var(--sep);
 }
 .form-section-card {
@@ -2463,6 +2461,94 @@ html[data-theme="dark"] .dock-search-pill {
 .form-section-card .field-input {
     background: var(--surface);
 }
+
+/* iOS Discipline Picker Trigger & List */
+.ios-select-btn {
+    width: 100%;
+    border: 0.5px solid var(--sep);
+    background: var(--surface);
+    border-radius: var(--radius-sm);
+    padding: 11px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+}
+.ios-select-btn:active {
+    background: var(--surface-2);
+}
+.ios-select-val {
+    font-size: var(--fs-md);
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.3;
+    min-width: 0;
+    flex: 1;
+}
+.ios-select-val.placeholder {
+    color: var(--muted);
+    font-weight: 400;
+}
+.disc-picker-list {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    border: 0.5px solid var(--sep);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.disc-picker-row {
+    width: 100%;
+    border: none;
+    border-bottom: 0.5px solid var(--sep);
+    background: transparent;
+    padding: 12px 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+}
+.disc-picker-row:last-child {
+    border-bottom: none;
+}
+.disc-picker-row:active {
+    background: var(--surface-2);
+}
+.disc-picker-name {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.3;
+}
+.disc-picker-meta {
+    font-size: var(--fs-xs);
+    color: var(--muted);
+    margin-top: 2px;
+}
+.disc-picker-create {
+    width: 100%;
+    border: 0.5px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+    color: var(--accent);
+    border-radius: var(--radius-md);
+    padding: 12px 13px;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+.disc-picker-create:active { opacity: 0.85; }
 
 /* Symmetric #sheetAllocBar inside stream sheet */
 #sheetAllocBar {

@@ -169,6 +169,11 @@
         }, 320);
     }
 
+    function syncSheetFootClass() {
+        if (!sheetBody) return;
+        sheetBody.classList.toggle('has-sticky-foot', Boolean(sheetBody.querySelector('.sheet-sticky-foot')));
+    }
+
     function openSheet(ctx, opts = {}) {
         tg?.disableVerticalSwipes?.();
         const wasOpen = state.sheetOpen;
@@ -188,6 +193,7 @@
         state.sheetOpen = true;
         if (sheetBody) sheetBody.scrollTop = 0;
         _doRenderSheet(ctx);
+        syncSheetFootClass();
         if (sheetBody) {
             sheetBody.querySelectorAll('.segmented:not(.has-thumb)').forEach((s) => positionSegThumb(s, true));
             sheetBody.scrollTop = 0;
@@ -226,6 +232,7 @@
             backdropEl.style.transition = '';
             backdropEl.style.opacity = '';
             _doRenderSheet(prev.ctx);
+            syncSheetFootClass();
             if (sheetBody) {
                 sheetBody.querySelectorAll('.segmented:not(.has-thumb)').forEach((s) => positionSegThumb(s, true));
                 sheetBody.scrollTop = prev.scrollTop || 0;
@@ -242,7 +249,7 @@
         state.sheetCtx = null;
         if (sheetBody) {
             clearTimeout(sheetBody._slideTimer);
-            sheetBody.classList.remove('slide-push', 'slide-pop', 'slide-reveal');
+            sheetBody.classList.remove('slide-push', 'slide-pop', 'slide-reveal', 'has-sticky-foot');
         }
         sheetEl.style.transition = '';
         sheetEl.style.transform = '';
@@ -425,12 +432,10 @@
     }
 
     function sheetHeader(title, rightHtml = '', subtitleHtml = '') {
-        const backSvg = icon('chevronLeft', 18, '', 2.4);
         return `
             <div class="sheet-sticky-head">
                 <div class="sheet-title-row">
                     <div class="sheet-title-left">
-                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
                         <div class="t-lg" style="min-width:0;">${esc(title)}</div>
                     </div>
                     ${rightHtml}
@@ -443,7 +448,6 @@
         if (!ctx) return;
 
         if (ctx.type === 'loading') {
-            const backSvg = icon('chevronLeft', 18, '', 2.4);
             const titleHtml = ctx.title
                 ? `<div class="t-lg" style="min-width:0;">${esc(ctx.title)}</div>`
                 : `<div class="sk-box sk-line" style="width:58%;height:20px;margin-bottom:0;"></div>`;
@@ -454,7 +458,6 @@
                 <div class="sheet-sticky-head">
                     <div class="sheet-title-row">
                         <div class="sheet-title-left">
-                            <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
                             ${titleHtml}
                         </div>
                     </div>
@@ -511,7 +514,6 @@
             const headHtml = `<div id="streamSheetHead" class="sheet-sticky-head">
                 <div class="sheet-title-row">
                     <div class="sheet-title-left">
-                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${icon('chevronLeft', 18, '', 2.4)}</button>
                         <div class="t-lg" style="min-width:0;">${esc(s.discipline)}</div>
                     </div>
                     ${editBtnHtml}
@@ -662,6 +664,7 @@
                     b.classList.toggle('active', b.dataset.mode === activeMode);
                 });
                 existingBody.innerHTML = modeBodyHtml;
+                syncSheetFootClass();
                 positionSegThumb(existingSeg, false);
                 return;
             }
@@ -867,19 +870,35 @@
 
         if (ctx.type === 'stream-form') {
             const f = ctx.form;
-            const suggHtml = !f.id ? renderDiscSuggestionsHtml(f.discipline_ru || '', f.semester) : '';
-            sheetBody.innerHTML = `
-                ${sheetHeader(f.id ? tr('s_form_edit') : tr('s_form_new'))}
-                <div class="form-section-card">
+            const manualMode = Boolean(f.id || f.customDisc);
+            const discDisplay = state.lang === 'kk'
+                ? (f.discipline_kk || f.discipline_ru || '')
+                : (f.discipline_ru || f.discipline_kk || '');
+            const discFieldHtml = !manualMode ? `
                     <div class="form-group">
-                        <label class="form-lbl">${esc(tr('lbl_disc_ru'))}</label>
-                        <input id="sfDiscRu" class="field-input" value="${esc(f.discipline_ru)}" placeholder="Компьютерные сети" data-action="sf-disc-input">
-                        ${!f.id ? `<div id="sfDiscSuggestBox">${suggHtml}</div>` : ''}
+                        <label class="form-lbl">${esc(tr('lbl_disc'))}</label>
+                        <button type="button" class="ios-select-btn" data-action="open-disc-picker">
+                            <span class="ios-select-val ${discDisplay ? '' : 'placeholder'}">${esc(discDisplay || tr('disc_pick_ph'))}</span>
+                            ${icon('chevronRight', 17, 'muted', 2.2)}
+                        </button>
+                        ${discDisplay ? `<div class="disc-match-hint"><span class="dot dot-ok"></span><span>${esc(tr('disc_match_existing'))}</span></div>` : ''}
+                    </div>` : `
+                    <div class="form-group">
+                        <div class="row-between" style="margin-bottom:5px;">
+                            <label class="form-lbl" style="margin-bottom:0;">${esc(tr('lbl_disc_ru'))}</label>
+                            ${!f.id ? `<button type="button" class="link-btn t-xs" data-action="open-disc-picker">${esc(tr('disc_pick_from_list'))}</button>` : ''}
+                        </div>
+                        <input id="sfDiscRu" class="field-input" value="${esc(f.discipline_ru)}" placeholder="Компьютерные сети">
                     </div>
                     <div class="form-group">
                         <label class="form-lbl">${esc(tr('lbl_disc_kk'))}</label>
                         <input id="sfDiscKk" class="field-input" value="${esc(f.discipline_kk)}" placeholder="Компьютерлік желілер">
-                    </div>
+                    </div>`;
+
+            sheetBody.innerHTML = `
+                ${sheetHeader(f.id ? tr('s_form_edit') : tr('s_form_new'))}
+                <div class="form-section-card">
+                    ${discFieldHtml}
                     <div class="form-group">
                         <label class="form-lbl">${esc(tr('lbl_groups'))}</label>
                         <input id="sfGroups" class="field-input" value="${esc(f.groups)}" placeholder="ВТ-21, ИС-21">
@@ -927,6 +946,20 @@
                 <div class="sheet-sticky-foot">
                     <button class="btn btn-primary btn-block" data-action="save-stream-form">${esc(tr('save_btn'))}</button>
                 </div>`;
+            return;
+        }
+
+        if (ctx.type === 'disc-picker') {
+            sheetBody.innerHTML = `
+                <div class="sheet-sticky-head">
+                    <div class="sheet-title-row">
+                        <div class="sheet-title-left">
+                            <div class="t-lg" style="min-width:0;">${esc(tr('disc_pick_existing'))}</div>
+                        </div>
+                    </div>
+                    <input id="discPickerSearch" class="field-input" style="margin-top:8px;" placeholder="${esc(tr('disc_search_ph'))}" value="${esc(ctx.q || '')}" data-action="disc-picker-search">
+                </div>
+                <div id="discPickerBody">${renderDiscPickerBody(ctx.q || '', ctx.current || '')}</div>`;
             return;
         }
 
@@ -1250,35 +1283,67 @@
         }
     }
 
-    function renderDiscSuggestionsHtml(rawInput, semester) {
-        const val = (rawInput || '').trim();
-        const lower = val.toLowerCase();
-        const unique = new Map();
+    function renderDiscPickerBody(rawQuery = '', currentDisc = '') {
+        const q = (rawQuery || '').trim();
+        const lower = q.toLowerCase();
+        const curLower = (currentDisc || '').trim().toLowerCase();
+        const groups = new Map();
         (state.streams || []).forEach((s) => {
             const key = (s.discipline_ru || s.discipline || '').trim().toLowerCase();
-            if (!key || unique.has(key)) return;
-            unique.set(key, s);
-        });
-        const exact = lower ? unique.get(lower) : null;
-        const matches = Array.from(unique.values())
-            .filter((s) => !lower || `${s.discipline_ru} ${s.discipline_kk}`.toLowerCase().includes(lower))
-            .slice(0, 6);
-
-        let hintHtml = '';
-        if (val) {
-            if (exact) {
-                hintHtml = `<div class="disc-match-hint"><span class="dot dot-ok"></span><span>${esc(tr('disc_match_existing'))} «${esc(exact.discipline_ru || exact.discipline)}»</span></div>`;
-            } else {
-                hintHtml = `<div class="disc-match-hint"><span class="dot dot-warn"></span><span>${esc(tr('disc_match_new'))}</span></div>`;
+            if (!key) return;
+            if (!groups.has(key)) {
+                groups.set(key, {
+                    key,
+                    sample: s,
+                    count: 0,
+                    sems: new Set(),
+                });
             }
+            const g = groups.get(key);
+            g.count += 1;
+            if (s.semester) g.sems.add(s.semester);
+        });
+
+        const matches = Array.from(groups.values())
+            .filter((g) => !lower || `${g.sample.discipline_ru || ''} ${g.sample.discipline_kk || ''} ${g.sample.discipline || ''}`.toLowerCase().includes(lower))
+            .sort((a, b) => {
+                const an = state.lang === 'kk' ? (a.sample.discipline_kk || a.sample.discipline_ru || '') : (a.sample.discipline_ru || a.sample.discipline || '');
+                const bn = state.lang === 'kk' ? (b.sample.discipline_kk || b.sample.discipline_ru || '') : (b.sample.discipline_ru || b.sample.discipline || '');
+                return an.localeCompare(bn, state.lang === 'kk' ? 'kk' : 'ru');
+            });
+
+        const createLabel = q ? `${tr('disc_create_new')}: «${q}»` : tr('disc_create_new');
+        const createBtn = `
+            <button type="button" class="disc-picker-create" data-action="disc-picker-new">
+                <span style="min-width:0;flex:1;">${esc(createLabel)}</span>
+                ${icon('chevronRight', 16, '', 2.3)}
+            </button>`;
+
+        if (!matches.length) {
+            return createBtn + (q ? '' : `<div class="empty-state" style="padding:18px 0;">${esc(tr('nothing_found'))}</div>`);
         }
-        const pillsHtml = (!exact && matches.length)
-            ? `<div class="disc-sugg-list">${matches.map((s) => `
-                <button type="button" class="disc-sugg-pill" data-action="sf-pick-disc" data-sid="${s.id}">
-                    ${esc(s.discipline_ru || s.discipline)}
-                </button>`).join('')}</div>`
-            : '';
-        return hintHtml + pillsHtml;
+
+        const listHtml = `
+            <div class="disc-picker-list">
+                ${matches.map((g) => {
+                    const s = g.sample;
+                    const display = state.lang === 'kk'
+                        ? (s.discipline_kk || s.discipline_ru || s.discipline)
+                        : (s.discipline_ru || s.discipline);
+                    const semsArr = Array.from(g.sems).sort((a, b) => a - b);
+                    const semTxt = semsArr.length ? `${semsArr.join(', ')} ${tr('sem')}` : '';
+                    const isSelected = Boolean(curLower && g.key === curLower);
+                    return `
+                    <button type="button" class="disc-picker-row" data-action="disc-picker-select" data-sid="${s.id}">
+                        <div style="min-width:0;flex:1;">
+                            <div class="disc-picker-name">${esc(display)}</div>
+                            <div class="disc-picker-meta num">${esc(semTxt)}${semTxt ? ' · ' : ''}${g.count} ${esc(tr('streams_short'))}</div>
+                        </div>
+                        ${isSelected ? icon('check', 16, 'c-accent', 2.6) : ''}
+                    </button>`;
+                }).join('')}
+            </div>`;
+        return createBtn + listHtml;
     }
 
     function updateSplitDom(ctx) {
@@ -1326,6 +1391,7 @@
         const hBefore = allocBefore ? allocBefore.offsetHeight : 0;
 
         _doRenderSheet(ctx);
+        syncSheetFootClass();
 
         if (sheetBody) {
             sheetBody.querySelectorAll('.segmented:not(.has-thumb)').forEach((s) => positionSegThumb(s, true));
@@ -1348,7 +1414,7 @@
             showIosConfirm,
             showOverCapDialog,
             updateSplitDom,
-            renderDiscSuggestionsHtml,
+            renderDiscPickerBody,
             captureAppScroll,
             restoreAppScrollIfIdle,
             syncBackBtn,
