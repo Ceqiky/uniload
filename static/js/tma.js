@@ -892,7 +892,15 @@
         const scroller = document.getElementById('appScroll');
         const prevScroll = scroller ? scroller.scrollTop : 0;
         const el = document.getElementById('mainScreen');
-        if (state.authStatus === 'loading') { el.innerHTML = `<div class="empty-state">…</div>`; return; }
+        if (state.authStatus === 'loading') {
+            el.innerHTML = `<div style="padding-top:6px;">
+                <div class="sk-box sk-card"></div>
+                <div class="sk-box sk-card"></div>
+                <div class="sk-box sk-card"></div>
+                <div class="sk-box sk-card"></div>
+            </div>`;
+            return;
+        }
         if (state.authStatus === 'unlinked') { el.innerHTML = renderUnlinkedScreen(); return; }
         if (state.authStatus !== 'ok') { el.innerHTML = renderDevLoginScreen(); return; }
         if (!state.perms.has('view_all')) { el.innerHTML = renderTeacherHomeScreen(); }
@@ -922,13 +930,11 @@
             `<button type="button" class="filter-pill" data-action="clear-stream-filters">${esc(t)}</button>`
         ).join('');
 
-        const checkSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`;
         const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
         const inStreamBulk = state.bulkMode && state.bulkScope === 'streams';
         const allVisSelected = list.length > 0 && list.every((s) => state.bulkIds.has(s.id));
 
         let topStrip = '';
-        const xSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
         if (canAssign && inStreamBulk) {
             const selCnt = state.bulkIds.size;
             topStrip = `<div class="section-bar bulk-bar-top">
@@ -938,7 +944,6 @@
                         <span class="num t-xs muted"><strong class="c-accent">${selCnt}</strong> / ${list.length}</span>
                     </button>
                 </div>
-                <button type="button" class="bulk-icon-btn" data-action="cancel-bulk" aria-label="${esc(tr('cancel_btn'))}">${xSvg}</button>
             </div>`;
         } else {
             topStrip = `<div class="section-bar">
@@ -1025,10 +1030,9 @@
         return topStrip + bodyHtml;
     }
 
-    function renderTeachersView() {
+    function filteredTeachers() {
         const q = state.search.toLowerCase().trim();
-        const canAssign = state.perms.has('assign');
-        const list = state.teachers.filter((t) => {
+        return state.teachers.filter((t) => {
             if (q && !`${t.short_name} ${t.full_name} ${t.code} ${t.position} ${t.competencies}`.toLowerCase().includes(q)) return false;
             if (state.teacherFilter === 'staff') return !t.is_vacancy;
             if (state.teacherFilter === 'vacancy') return t.is_vacancy;
@@ -1036,11 +1040,25 @@
             if (state.teacherFilter !== 'all') return !t.is_vacancy && t.status === state.teacherFilter;
             return true;
         });
+    }
+
+    function renderTeachersView() {
+        const canAssign = state.perms.has('assign');
+        const list = filteredTeachers();
 
         const inTeacherBulk = state.bulkMode && state.bulkScope === 'teachers';
+        const allVisSelected = list.length > 0 && list.every((t) => state.bulkIds.has(t.id));
         const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
-        const topBar = `
-            <div class="section-bar">
+        const topBar = (canAssign && inTeacherBulk)
+            ? `<div class="section-bar bulk-bar-top">
+                <div class="section-left">
+                    <button type="button" class="select-all-btn ${allVisSelected ? 'active' : ''}" data-action="bulk-select-visible" aria-label="${esc(allVisSelected ? tr('bulk_deselect_vis') : tr('bulk_select_vis'))}">
+                        <span class="select-all-box">${allVisSelected ? '✓' : ''}</span>
+                        <span class="num t-xs muted"><strong class="c-accent">${state.bulkIds.size}</strong> / ${list.length}</span>
+                    </button>
+                </div>
+            </div>`
+            : `<div class="section-bar">
                 <span class="num">${esc(tr('teachers_found'))}: <strong>${list.length}</strong></span>
                 ${canAssign ? `<button type="button" class="sec-icon-btn" data-action="open-teacher-form" aria-label="${esc(tr('add_teacher'))}">${plusSvg}</button>` : ''}
             </div>`;
@@ -1763,8 +1781,8 @@
         }
 
         bar.innerHTML = `
-            <div class="num t-sm fw-6">
-                ${esc(tr('bulk_selected_cnt'))} <span class="c-accent">${cnt}</span>
+            <div class="num t-sm fw-6 bulk-bar-label">
+                ${esc(tr('bulk_selected_cnt'))}: <span class="c-accent">${cnt}</span>
             </div>
             <div class="bulk-bar-actions">
                 ${actionBtns}
@@ -1989,23 +2007,26 @@
         handle.addEventListener('touchend', finishDrag);
         handle.addEventListener('touchcancel', finishDrag);
 
-        // Body swipe-to-dismiss: never interrupt normal scrolling; only engage after a deliberate >28px downward pull from scrollTop <= 1
+        // Body swipe-to-dismiss: never interrupt normal scrolling or horizontal card swipes
         let canPullFromBody = false;
+        let bodyStartX = 0;
         const PULL_THRESHOLD = 28;
 
         sheetBody.addEventListener('touchstart', (e) => {
+            bodyStartX = e.touches[0].clientX;
             startY = e.touches[0].clientY;
             startTime = Date.now();
             dy = 0;
-            const isInteractive = !!e.target.closest('button, [data-action], input, a, textarea, .picker-item, .teacher-chip, .stepper, .chip');
+            const isInteractive = !!e.target.closest('button, [data-action], [data-swipeable="1"], input, a, textarea, .picker-item, .teacher-chip, .stepper, .chip');
             canPullFromBody = (sheetBody.scrollTop <= 1) && !isInteractive;
         }, { passive: true });
 
         sheetBody.addEventListener('touchmove', (e) => {
+            const curX = e.touches[0].clientX;
             const curY = e.touches[0].clientY;
             if (!active) {
                 if (!canPullFromBody) return;
-                if (sheetBody.scrollTop > 1) {
+                if (sheetBody.scrollTop > 1 || Math.abs(curX - bodyStartX) > 10) {
                     canPullFromBody = false;
                     return;
                 }
@@ -2173,6 +2194,16 @@
     function _doRenderSheet(ctx) {
         if (!ctx) return;
 
+        if (ctx.type === 'loading') {
+            sheetBody.innerHTML = `
+                <div class="sk-box sk-line" style="width:62%;height:22px;margin-bottom:8px;"></div>
+                <div class="sk-box sk-line" style="width:44%;height:14px;margin-bottom:16px;"></div>
+                <div class="sk-box sk-card" style="height:64px;"></div>
+                <div class="sk-box sk-card" style="height:64px;"></div>
+                <div class="sk-box sk-card" style="height:64px;"></div>`;
+            return;
+        }
+
         if (ctx.type === 'stream') {
             const s = ctx.stream;
             const backSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>`;
@@ -2180,7 +2211,7 @@
             const headHtml = `
                 <div class="row-start" style="margin-bottom:3px;align-items:center;gap:8px;">
                     <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
-                        <button type="button" class="sec-icon-btn" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
+                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
                         <div class="t-lg" style="min-width:0;">${esc(s.discipline)}</div>
                     </div>
                     <button type="button" class="sec-icon-btn profile-edit-btn" data-action="edit-current-stream" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>
@@ -2263,7 +2294,7 @@
                         ${s.allocations.map((a) => `
                             <span class="teacher-chip ${ctx.replaceTid === a.teacher_id ? 'vacancy' : ''}" data-action="pick-replace-target" data-tid="${a.teacher_id}" style="cursor:pointer;">
                                 ${esc(a.short_name)} · ${fmt(a.credits)} ${esc(tr('cr'))}
-                                <strong data-action="remove-one-share" data-tid="${a.teacher_id}" class="c-err" style="margin-left:4px;padding:0 2px;">✕</strong>
+                                <strong data-action="remove-one-share" data-tid="${a.teacher_id}" class="c-err chip-del-hit">✕</strong>
                             </span>`).join('')}
                     </div>
                     ${replaceTarget ? `<div class="t-xs muted" style="margin-top:6px;">${esc(tr('replace_who'))} <strong>${esc(replaceTarget.short_name)}</strong></div>` : ''}
@@ -2326,6 +2357,15 @@
                 <button class="btn btn-ghost btn-block" style="margin-bottom:12px;" data-action="preview-form2" data-id="${t.id}">
                     ${esc(tr('open_f2_a4'))}
                 </button>
+                ${inPopupBulk ? (() => {
+                    const allPopSel = ctx.streams.length > 0 && ctx.streams.every((s) => state.bulkIds.has(s.id));
+                    return `<div class="section-bar bulk-bar-top" style="margin-bottom:8px;">
+                        <button type="button" class="select-all-btn ${allPopSel ? 'active' : ''}" data-action="bulk-select-visible" aria-label="${esc(allPopSel ? tr('bulk_deselect_vis') : tr('bulk_select_vis'))}">
+                            <span class="select-all-box">${allPopSel ? '✓' : ''}</span>
+                            <span class="num t-xs muted"><strong class="c-accent">${state.bulkIds.size}</strong> / ${ctx.streams.length}</span>
+                        </button>
+                    </div>`;
+                })() : ''}
                 <div style="${inPopupBulk ? 'padding-bottom:68px;' : ''}">
                 ${ctx.streams.map((s) => {
                     const sel = inPopupBulk && state.bulkIds.has(s.id);
@@ -2860,10 +2900,24 @@
                 exitBulkMode();
             } else if (act === 'bulk-select-visible') {
                 haptic.select();
-                const vis = filteredStreams();
-                const allSel = vis.every((s) => state.bulkIds.has(s.id));
-                vis.forEach((s) => { if (allSel) state.bulkIds.delete(s.id); else state.bulkIds.add(s.id); });
-                renderAll();
+                let visIds = [];
+                if (state.bulkScope === 'teachers') {
+                    visIds = filteredTeachers().map((t) => t.id);
+                } else if (state.bulkScope === 'teacher-streams' && state.sheetCtx?.type === 'teacher') {
+                    visIds = (state.sheetCtx.streams || []).map((s) => s.id);
+                } else {
+                    visIds = filteredStreams().map((s) => s.id);
+                }
+                const allSel = visIds.length > 0 && visIds.every((id) => state.bulkIds.has(id));
+                visIds.forEach((id) => { if (allSel) state.bulkIds.delete(id); else state.bulkIds.add(id); });
+                if (!state.bulkIds.size) {
+                    exitBulkMode();
+                } else if (state.bulkScope === 'teacher-streams') {
+                    renderSheet();
+                    renderBulkBar();
+                } else {
+                    renderAll();
+                }
             } else if (act === 'swipe-del-stream') {
                 haptic.tap('medium');
                 const d = await api(`/api/tma/streams/${actEl.dataset.id}`, { method: 'DELETE' });
@@ -2938,17 +2992,25 @@
                 }
                 if (!state.perms.has('assign')) return;
                 haptic.tap();
-                const d = await api(`/api/tma/stream/${id}/candidates`);
-                openSheet({
-                    type: 'stream',
-                    mode: 'quick',
-                    stream: d.stream,
-                    top: d.top,
-                    all: d.all,
-                    replaceTid: null,
-                    rows: d.stream.allocations.map((a) => ({ ...a })),
-                    q: '',
-                });
+                openSheet({ type: 'loading' });
+                try {
+                    const d = await api(`/api/tma/stream/${id}/candidates`);
+                    if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
+                        openSheet({
+                            type: 'stream',
+                            mode: 'quick',
+                            stream: d.stream,
+                            top: d.top,
+                            all: d.all,
+                            replaceTid: null,
+                            rows: d.stream.allocations.map((a) => ({ ...a })),
+                            q: '',
+                        }, { replace: true });
+                    }
+                } catch (err) {
+                    if (state.sheetOpen && state.sheetCtx?.type === 'loading') closeSheet();
+                    throw err;
+                }
             } else if (act === 'open-stream-form') {
                 haptic.tap();
                 openSheet({
@@ -3551,8 +3613,16 @@
                     return;
                 }
                 haptic.tap();
-                const d = await api(`/api/tma/teacher/${tid}`);
-                openSheet({ type: 'teacher', teacher: d.teacher, streams: d.streams });
+                openSheet({ type: 'loading' });
+                try {
+                    const d = await api(`/api/tma/teacher/${tid}`);
+                    if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
+                        openSheet({ type: 'teacher', teacher: d.teacher, streams: d.streams }, { replace: true });
+                    }
+                } catch (err) {
+                    if (state.sheetOpen && state.sheetCtx?.type === 'loading') closeSheet();
+                    throw err;
+                }
             } else if (act === 'swipe-del-teacher') {
                 haptic.tap('medium');
                 const d = await api(`/api/tma/teachers/${actEl.dataset.id}`, { method: 'DELETE' });
@@ -3585,17 +3655,26 @@
                     enterBulkMode('teacher-streams', id);
                     return;
                 }
-                const d = await api(`/api/tma/stream/${id}/candidates`);
-                openSheet({
-                    type: 'stream',
-                    mode: 'quick',
-                    stream: d.stream,
-                    top: d.top,
-                    all: d.all,
-                    replaceTid: d.stream.allocations[0]?.teacher_id || null,
-                    rows: d.stream.allocations.map((a) => ({ ...a })),
-                    q: '',
-                });
+                haptic.tap();
+                openSheet({ type: 'loading' });
+                try {
+                    const d = await api(`/api/tma/stream/${id}/candidates`);
+                    if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
+                        openSheet({
+                            type: 'stream',
+                            mode: 'quick',
+                            stream: d.stream,
+                            top: d.top,
+                            all: d.all,
+                            replaceTid: d.stream.allocations[0]?.teacher_id || null,
+                            rows: d.stream.allocations.map((a) => ({ ...a })),
+                            q: '',
+                        }, { replace: true });
+                    }
+                } catch (err) {
+                    if (state.sheetOpen && state.sheetCtx?.type === 'loading') closeSheet();
+                    throw err;
+                }
             } else if (act === 'preview-form2') {
                 haptic.tap();
                 const tid = Number(actEl.dataset.id);
@@ -3957,10 +4036,12 @@
                     card.classList.remove('swiping');
                     if (isFullSwipe) {
                         const delBtn = card.querySelector('.swipe-del-btn');
+                        const targetCard = card;
+                        targetCard.style.maxHeight = `${targetCard.offsetHeight}px`;
                         cell.style.transform = `translate3d(-${cardW}px, 0, 0)`;
-                        card.classList.remove('full-swipe', 'swiped');
+                        requestAnimationFrame(() => targetCard.classList.add('collapsing'));
                         cleanupCellListeners();
-                        if (delBtn) delBtn.click();
+                        setTimeout(() => { if (delBtn) delBtn.click(); }, 180);
                         return;
                     }
                     card.classList.remove('full-swipe');
