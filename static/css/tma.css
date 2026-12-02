@@ -680,8 +680,142 @@ html.kb-open .app-scroll {
 .bulk-bar-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     flex-shrink: 0;
+}
+.bulk-icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: none;
+    background: var(--fill);
+    color: var(--text);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.14s ease, background 0.14s ease;
+}
+.bulk-icon-btn:active { transform: scale(0.92); }
+.bulk-icon-btn.danger {
+    background: color-mix(in srgb, var(--err) 16%, transparent);
+    color: var(--err);
+}
+.select-all-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    padding: 4px 2px;
+    cursor: pointer;
+    font-size: var(--fs-sm);
+    font-weight: 500;
+}
+.select-all-box {
+    width: 20px;
+    height: 20px;
+    border-radius: 5px;
+    border: 1.8px solid var(--muted);
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+.select-all-btn.active .select-all-box {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+}
+
+/* Apple-style Delete Confirmation Popover */
+.ios-confirm-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 450;
+    background: rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+}
+.ios-confirm-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+}
+.ios-confirm-card {
+    width: 100%;
+    max-width: 300px;
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(28px);
+    -webkit-backdrop-filter: saturate(180%) blur(28px);
+    border: 0.5px solid var(--sep);
+    border-radius: 22px;
+    padding: 20px 18px 16px;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
+    transform: scale(0.94);
+    transition: transform 0.2s var(--spring);
+}
+.ios-confirm-backdrop.open .ios-confirm-card {
+    transform: scale(1);
+}
+.ios-confirm-text {
+    font-size: var(--fs-md);
+    line-height: 1.38;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 16px;
+}
+.ios-confirm-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.ios-confirm-del {
+    width: 100%;
+    border: none;
+    border-radius: 999px;
+    padding: 12px 16px;
+    background: color-mix(in srgb, var(--err) 16%, var(--fill));
+    color: var(--err);
+    font-size: var(--fs-md);
+    font-weight: 600;
+    cursor: pointer;
+}
+.ios-confirm-cancel {
+    width: 100%;
+    border: none;
+    border-radius: 999px;
+    padding: 11px 16px;
+    background: var(--fill);
+    color: var(--text);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    cursor: pointer;
+}
+
+/* Balance Before -> After Effect */
+.bal-effect {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0 6px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    font-size: var(--fs-xs);
+}
+.bal-effect-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
 }
 
 /* Bottom Tab Bar */
@@ -1100,6 +1234,14 @@ html.kb-open .app-scroll {
 .swipe-card.swiped .swipe-del-btn {
     opacity: 1;
     pointer-events: auto;
+}
+.swipe-card.full-swipe .swipe-del-btn {
+    width: 100%;
+    flex-direction: row;
+    justify-content: flex-start;
+    padding-left: 20px;
+    gap: 8px;
+    transition: width 0.16s ease;
 }
 .user-cell,
 .teacher-cell,

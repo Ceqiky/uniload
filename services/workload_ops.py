@@ -210,10 +210,20 @@ def score_candidates(stream, teachers, competencies, degrees, extra_load=None, n
         if stream['level'] >= 1 and 'магистрант' in degree:
             continue
 
-        added = extra_load.get(t['id'], 0.0)
-        free = t['target'] - t['year'] - added
+        added_raw = extra_load.get(t['id'], 0.0)
+        if isinstance(added_raw, dict):
+            added_year = float(added_raw.get(1, 0.0)) + float(added_raw.get(2, 0.0))
+            added_sem = float(added_raw.get(stream['semester'], 0.0))
+        else:
+            added_year = float(added_raw)
+            added_sem = float(added_raw)
+
+        cur_year = t['year'] + added_year
+        free = t['target'] - cur_year
         sem_key, sem_target = ('sem1', t['target_sem1']) if stream['semester'] == 1 else ('sem2', t['target_sem2'])
-        sem_free = (sem_target or t['target'] / 2) - t[sem_key] - added
+        sem_norm = sem_target or (t['target'] / 2.0)
+        sem_cur = t[sem_key] + added_sem
+        sem_free = sem_norm - sem_cur
 
         cap = max(0.0, min(1.0, free / need)) if need else 0.0
         comp_words = _stems(competencies.get(t['id'], ''))
@@ -222,6 +232,8 @@ def score_candidates(stream, teachers, competencies, degrees, extra_load=None, n
         sem = max(0.0, min(1.0, sem_free / need)) if need else 0.0
 
         score = round(100 * (0.45 * cap + 0.35 * prof + 0.20 * sem))
+        if sem_norm > 0 and (sem_cur + need) > sem_norm * 1.15:
+            score = max(0, score - 15)
 
         is_senior = any(k in degree for k in ('к.т.н', 'к.ф.-м', 'т.ғ.к', 'ф.-м.ғ', 'доцент', 'профессор', 'phd', 'доктор'))
         if stream['level'] >= 1:
@@ -245,6 +257,10 @@ def score_candidates(stream, teachers, competencies, degrees, extra_load=None, n
         elif sem_free < 0:
             reasons.append({'code': 'sem_busy'})
 
+        cur_pct = round(cur_year / t['target'] * 100) if t['target'] else 0
+        after_year = round(cur_year + need, 1)
+        after_pct = round(after_year / t['target'] * 100) if t['target'] else 0
+
         ranked.append({
             'teacher_id': t['id'],
             'short_name': t['short_name'],
@@ -254,12 +270,16 @@ def score_candidates(stream, teachers, competencies, degrees, extra_load=None, n
             'is_pool': t.get('is_pool', False),
             'score': max(0, min(99, score)),
             'free': round(free, 1),
-            'year': round(t['year'] + added, 1),
+            'sem_free': round(sem_free, 1),
+            'year': round(cur_year, 1),
             'target': t['target'],
+            'percent': cur_pct,
+            'after_year': after_year,
+            'after_percent': after_pct,
             'already': t['id'] in current,
             'reasons': reasons,
         })
-    ranked.sort(key=lambda c: (-c['score'], -c['free']))
+    ranked.sort(key=lambda c: (c['is_vacancy'], -c['score'], -c['free']))
     return ranked
 
 
@@ -285,50 +305,60 @@ def candidates_for(item_id, lang, limit=3):
 
 def suggestions(lang):
     """Produces two kinds of concrete 1-tap actions:
-      1. kind='allocate'  — assign free/partial streams to best available teacher
+      1. kind='allocate'  — assign free/partial streams to best available staff (never >100%)
       2. kind='rebalance' — transfer concrete stream shares off overloaded faculty (>105%)
-                            to underloaded real staff with matching competencies."""
+                            to underloaded real staff with matching competencies (never >100%)."""
     conn = get_db()
     comp, deg = _teacher_meta(conn)
     conn.close()
     teachers = list_teachers(lang)
     t_by_id = {t['id']: t for t in teachers}
     streams = list_streams(lang)
-    extra = {}
+    extra = {}  # {teacher_id: {1: delta_sem1, 2: delta_sem2}}
     plan = []
 
-    # 1. Free or partially allocated streams
+    def _add_extra(tid, sem, delta):
+        bucket = extra.setdefault(tid, {1: 0.0, 2: 0.0})
+        bucket[sem] = bucket.get(sem, 0.0) + delta
+
+    def _extra_year(tid):
+        b = extra.get(tid)
+        return (b.get(1, 0.0) + b.get(2, 0.0)) if b else 0.0
+
+    # 1. Free or partially allocated streams (strict <= 100% cap)
     for s in streams:
         if s['status'] == 'full':
             continue
-        ranked = [c for c in score_candidates(s, teachers, comp, deg, extra) if not c['already'] and not c['is_vacancy']]
+        need = s['remaining']
+        ranked = [
+            c for c in score_candidates(s, teachers, comp, deg, extra)
+            if not c['already'] and not c['is_vacancy'] and c['free'] >= need - EPS
+        ]
         if not ranked:
             continue
         best = ranked[0]
-        if best['free'] < s['remaining'] * 0.5:
-            continue
-        extra[best['teacher_id']] = extra.get(best['teacher_id'], 0.0) + s['remaining']
+        _add_extra(best['teacher_id'], s['semester'], need)
         plan.append({
             'kind': 'allocate',
             'stream': s,
-            'credits': s['remaining'],
+            'credits': need,
             'from_teacher': None,
             'candidate': best,
         })
 
-    # 2. Concrete overload transfers
+    # 2. Concrete overload transfers (real staff only, strict <= 100% cap)
     overloaded = sorted(
         [t for t in teachers if t['status'] == 'overload' and not t['is_vacancy']],
         key=lambda x: x['year'] - x['target'],
         reverse=True,
     )
-    real_staff = [t for t in teachers if t['code'] not in SPECIAL_CODES]
+    real_staff = [t for t in teachers if not t['is_vacancy'] and t['code'] not in SPECIAL_CODES]
 
     for ot in overloaded:
-        excess = round(ot['year'] + extra.get(ot['id'], 0.0) - ot['target'], 1)
+        cur_from_year = round(ot['year'] + _extra_year(ot['id']), 1)
+        excess = round(cur_from_year - ot['target'], 1)
         if excess <= 1.0:
             continue
-        # Streams where this overloaded teacher holds a share
         held = []
         for s in streams:
             for a in s['allocations']:
@@ -341,13 +371,18 @@ def suggestions(lang):
                 break
             ranked = [
                 c for c in score_candidates(s, real_staff, comp, deg, extra, need_override=share_cr)
-                if c['teacher_id'] != ot['id'] and not c['already'] and c['free'] >= share_cr
+                if c['teacher_id'] != ot['id'] and not c['already'] and c['free'] >= share_cr - EPS
             ]
             if not ranked:
                 continue
             best = ranked[0]
-            extra[ot['id']] = extra.get(ot['id'], 0.0) - share_cr
-            extra[best['teacher_id']] = extra.get(best['teacher_id'], 0.0) + share_cr
+            before_from_year = round(ot['year'] + _extra_year(ot['id']), 1)
+            before_from_pct = round(before_from_year / ot['target'] * 100) if ot['target'] else 0
+            after_from_year = round(before_from_year - share_cr, 1)
+            after_from_pct = round(after_from_year / ot['target'] * 100) if ot['target'] else 0
+
+            _add_extra(ot['id'], s['semester'], -share_cr)
+            _add_extra(best['teacher_id'], s['semester'], share_cr)
             excess = round(excess - share_cr, 1)
             plan.append({
                 'kind': 'rebalance',
@@ -356,9 +391,12 @@ def suggestions(lang):
                 'from_teacher': {
                     'teacher_id': ot['id'],
                     'short_name': t_by_id[ot['id']]['short_name'],
-                    'year': ot['year'],
+                    'status': ot['status'],
+                    'year': before_from_year,
                     'target': ot['target'],
-                    'percent': ot['percent'],
+                    'percent': before_from_pct,
+                    'after_year': after_from_year,
+                    'after_percent': after_from_pct,
                 },
                 'candidate': best,
             })
