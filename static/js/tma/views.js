@@ -4,7 +4,7 @@
     window.TMA = window.TMA || {};
 
     window.TMA.initViews = function initViews(T) {
-        const { tg, state, tr, roleName, esc, fmt } = T;
+        const { tg, state, tr, roleName, esc, fmt, icon, attachAutoAnimate, patchAnimatedList } = T;
         const loadInbox = (...a) => T.loadInbox(...a);
         const loadUsers = (...a) => T.loadUsers(...a);
         const reasonText = (...a) => T.reasonText(...a);
@@ -63,7 +63,7 @@
         const uname = state.user.username || tgUser?.username || '';
         const isAdmin = state.user.role === 'admin';
         const d = state.department || {};
-        const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
+        const editSvg = icon('pencil', 15, '', 2.1);
         return `
         <div class="profile-hero">
             <div class="profile-top">
@@ -186,6 +186,38 @@
         el.classList.add('animate');
     }
 
+    function applyListHtml(el, html, keyAttr) {
+        const curLists = Array.from(el.querySelectorAll('[data-auto-animate]'));
+        if (curLists.length) {
+            const tpl = document.createElement('template');
+            tpl.innerHTML = html;
+            const nextLists = Array.from(tpl.content.querySelectorAll('[data-auto-animate]'));
+            const sameShape = nextLists.length === curLists.length &&
+                curLists.every((node, i) => node.getAttribute('data-auto-animate') === nextLists[i].getAttribute('data-auto-animate'));
+            if (sameShape) {
+                const curBar = el.querySelector('.section-bar');
+                const nextBar = tpl.content.querySelector('.section-bar');
+                if (curBar && nextBar && curBar.outerHTML !== nextBar.outerHTML) {
+                    curBar.replaceWith(nextBar);
+                }
+                const curHeads = el.querySelectorAll('.sticky-head');
+                const nextHeads = tpl.content.querySelectorAll('.sticky-head');
+                if (curHeads.length === nextHeads.length) {
+                    curHeads.forEach((h, i) => {
+                        if (h.innerHTML !== nextHeads[i].innerHTML) h.innerHTML = nextHeads[i].innerHTML;
+                    });
+                }
+                let ok = true;
+                for (let i = 0; i < curLists.length; i++) {
+                    if (!patchAnimatedList(curLists[i], nextLists[i], keyAttr)) { ok = false; break; }
+                }
+                if (ok) return;
+            }
+        }
+        el.innerHTML = html;
+        attachAutoAnimate(el);
+    }
+
     function renderMain() {
         const scroller = document.getElementById('appScroll');
         const prevScroll = scroller ? scroller.scrollTop : 0;
@@ -202,8 +234,8 @@
         if (state.authStatus === 'unlinked') { el.innerHTML = renderUnlinkedScreen(); return; }
         if (state.authStatus !== 'ok') { el.innerHTML = renderDevLoginScreen(); return; }
         if (!state.perms.has('view_all')) { el.innerHTML = renderTeacherHomeScreen(); }
-        else if (state.tab === 'streams') el.innerHTML = renderStreamsView();
-        else if (state.tab === 'teachers') el.innerHTML = renderTeachersView();
+        else if (state.tab === 'streams') applyListHtml(el, renderStreamsView(), 'data-sid');
+        else if (state.tab === 'teachers') applyListHtml(el, renderTeachersView(), 'data-tid');
         else if (state.tab === 'balance') el.innerHTML = renderBalanceView();
         else el.innerHTML = renderHubView();
         if (scroller && prevScroll > 0) scroller.scrollTop = prevScroll;
@@ -228,7 +260,8 @@
             `<button type="button" class="filter-pill" data-action="clear-stream-filters">${esc(t)}</button>`
         ).join('');
 
-        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const plusSvg = icon('plus', 18, '', 2.3);
+        const checkSvg = icon('check', 13, '', 2.6);
         const inStreamBulk = state.bulkMode && state.bulkScope === 'streams';
         const allVisSelected = list.length > 0 && list.every((s) => state.bulkIds.has(s.id));
 
@@ -238,7 +271,7 @@
             topStrip = `<div class="section-bar bulk-bar-top">
                 <div class="section-left">
                     <button type="button" class="select-all-btn ${allVisSelected ? 'active' : ''}" data-action="bulk-select-visible" aria-label="${esc(allVisSelected ? tr('bulk_deselect_vis') : tr('bulk_select_vis'))}">
-                        <span class="select-all-box">${allVisSelected ? '✓' : ''}</span>
+                        <span class="select-all-box">${allVisSelected ? checkSvg : ''}</span>
                         <span class="num t-xs muted"><strong class="c-accent">${selCnt}</strong> / ${list.length}</span>
                     </button>
                 </div>
@@ -262,7 +295,7 @@
 
         const semOrder = [...new Set(list.map((s) => s.semester))].sort((a, b) => a - b);
         const showGroupHeaders = semOrder.length > 1;
-        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+        const trashSvg = icon('trash', 14, '', 2);
 
         const renderStreamCard = (s) => {
             const sel = inStreamBulk && state.bulkIds.has(s.id);
@@ -293,7 +326,7 @@
                 </button>` : ''}
                 <div class="stream-cell ${canAssign ? 'tap' : ''}" ${canAssign ? 'data-swipeable="1" data-selectable="1" data-scope="streams"' : ''} data-action="open-stream" data-id="${s.id}">
                     <div class="stream-row">
-                        ${inStreamBulk ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                        ${inStreamBulk ? `<div class="bulk-check">${sel ? checkSvg : ''}</div>` : ''}
                         <div class="stream-body">
                             <div class="stream-head">
                                 <div class="stream-title">${esc(s.discipline)}</div>
@@ -320,10 +353,10 @@
                 const items = list.filter((s) => s.semester === sem);
                 return `<section class="list-section">
                     <div class="sticky-head"><span>${sem} ${esc(tr('sem'))}</span><span class="num">${items.length}</span></div>
-                    ${items.map(renderStreamCard).join('')}
+                    <div class="list-items" data-auto-animate="streams-sem-${sem}">${items.map(renderStreamCard).join('')}</div>
                 </section>`;
             }).join('')
-            : list.map(renderStreamCard).join('');
+            : `<div class="list-items" data-auto-animate="streams-flat">${list.map(renderStreamCard).join('')}</div>`;
 
         return topStrip + bodyHtml;
     }
@@ -346,12 +379,13 @@
 
         const inTeacherBulk = state.bulkMode && state.bulkScope === 'teachers';
         const allVisSelected = list.length > 0 && list.every((t) => state.bulkIds.has(t.id));
-        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const plusSvg = icon('plus', 18, '', 2.3);
+        const checkSvg = icon('check', 13, '', 2.6);
         const topBar = (canAssign && inTeacherBulk)
             ? `<div class="section-bar bulk-bar-top">
                 <div class="section-left">
                     <button type="button" class="select-all-btn ${allVisSelected ? 'active' : ''}" data-action="bulk-select-visible" aria-label="${esc(allVisSelected ? tr('bulk_deselect_vis') : tr('bulk_select_vis'))}">
-                        <span class="select-all-box">${allVisSelected ? '✓' : ''}</span>
+                        <span class="select-all-box">${allVisSelected ? checkSvg : ''}</span>
                         <span class="num t-xs muted"><strong class="c-accent">${state.bulkIds.size}</strong> / ${list.length}</span>
                     </button>
                 </div>
@@ -363,9 +397,9 @@
 
         if (!list.length) return topBar + `<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
 
-        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+        const trashSvg = icon('trash', 14, '', 2);
 
-        return topBar + list.map((t) => {
+        return topBar + `<div class="list-items" data-auto-animate="teachers">${list.map((t) => {
             const sel = inTeacherBulk && state.bulkIds.has(t.id);
             const color = t.is_vacancy ? 'var(--warn)'
                 : (t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)'));
@@ -383,7 +417,7 @@
                 </button>` : ''}
                 <div class="teacher-cell" ${canAssign ? 'data-swipeable="1" data-selectable="1" data-scope="teachers"' : ''} data-action="open-teacher" data-id="${t.id}">
                     <div class="stream-row">
-                        ${inTeacherBulk ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                        ${inTeacherBulk ? `<div class="bulk-check">${sel ? checkSvg : ''}</div>` : ''}
                         <div class="stream-body">
                             <div class="row-start">
                                 <div>
@@ -407,7 +441,7 @@
                     </div>
                 </div>
             </article>`;
-        }).join('');
+        }).join('')}</div>`;
     }
 
     function renderBalanceDashboard() {
@@ -583,9 +617,9 @@
         const gsheetsUrl = `/api/tma/export/gsheets?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
         const staffOnly = state.teachers.filter((t) => !t.is_vacancy);
         const isAdmin = state.user?.role === 'admin';
-        const docSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
-        const tblSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>`;
-        const upSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
+        const docSvg = icon('fileText', 20, 'ios-row-icon', 1.9);
+        const tblSvg = icon('table', 20, 'ios-row-icon', 1.9);
+        const upSvg = icon('upload', 20, 'ios-row-icon', 1.9);
 
         return `
         <div class="ios-group-head">${esc(tr('docs_summary_title'))}</div>
@@ -657,7 +691,7 @@
 
             const tgBtn = r.username ? `
                 <a class="btn btn-ghost btn-sm" style="flex:1;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;" href="https://t.me/${esc(r.username)}" target="_blank">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>
+                    ${icon('send', 12, '', 2.1)}
                     <span>${esc(tr('comment_open_tg'))}</span>
                 </a>` : '';
 
@@ -700,8 +734,8 @@
 
     function renderAccessPane() {
         if (!state.usersList) { loadUsers(); return `<div class="empty-state">…</div>`; }
-        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
-        const copySvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+        const plusSvg = icon('plus', 18, '', 2.3);
+        const copySvg = icon('copy', 13, '', 2.1);
         const headBar = `
             <div class="section-bar">
                 <div class="section-left">
@@ -715,8 +749,8 @@
                 </button>
             </div>`;
 
-        const tgSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>`;
-        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+        const tgSvg = icon('send', 15, '', 2.1);
+        const trashSvg = icon('trash', 14, '', 2);
 
         return headBar + state.usersList.map((u) => {
             const cleanName = (u.teacher_short_name || u.full_name || '').replace(/\s*\(.*?\)\s*/g, '');
@@ -794,7 +828,7 @@
                 </div>`;
             }).join('')}` : '';
 
-        const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
+        const editSvg = icon('pencil', 15, '', 2.1);
         return profileHero + `
         <div class="hero-card num">
             <div class="row-between">
@@ -976,14 +1010,16 @@
         const bar = document.getElementById('bulkActionBar');
         if (!state.bulkMode || !state.bulkScope || !state.bulkIds.size) {
             bar.classList.remove('visible', 'over-sheet');
+            delete bar.dataset.scope;
             return;
         }
         const cnt = state.bulkIds.size;
         const isSheetScope = state.bulkScope === 'teacher-streams';
+        bar.dataset.scope = state.bulkScope;
         bar.classList.toggle('over-sheet', isSheetScope);
 
-        const trashSvg = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
-        const xSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+        const trashSvg = icon('trash', 17, '', 2);
+        const xSvg = icon('x', 16, '', 2.3);
 
         let actionBtns = '';
         if (state.bulkScope === 'streams') {
