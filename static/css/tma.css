@@ -677,6 +677,10 @@ html.kb-open .app-scroll {
     z-index: 330;
     bottom: calc(14px + var(--safe-bottom));
 }
+.bulk-bar-label {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
 .bulk-bar-actions {
     display: flex;
     align-items: center;
@@ -684,11 +688,11 @@ html.kb-open .app-scroll {
     flex-shrink: 0;
 }
 .bulk-icon-btn {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     border: none;
-    background: var(--fill);
+    background: var(--surface-2);
     color: var(--text);
     display: grid;
     place-items: center;
@@ -698,8 +702,8 @@ html.kb-open .app-scroll {
 }
 .bulk-icon-btn:active { transform: scale(0.92); }
 .bulk-icon-btn.danger {
-    background: color-mix(in srgb, var(--err) 16%, transparent);
-    color: var(--err);
+    background: var(--pill-free-bg);
+    color: var(--pill-free-fg);
 }
 .select-all-btn {
     display: inline-flex;
@@ -708,19 +712,20 @@ html.kb-open .app-scroll {
     border: none;
     background: transparent;
     color: var(--text);
+    min-height: 36px;
     padding: 4px 2px;
     cursor: pointer;
     font-size: var(--fs-sm);
     font-weight: 500;
 }
 .select-all-box {
-    width: 20px;
-    height: 20px;
-    border-radius: 5px;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
     border: 1.8px solid var(--muted);
     display: grid;
     place-items: center;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 700;
     transition: background 0.14s ease, border-color 0.14s ease;
 }
@@ -779,24 +784,26 @@ html.kb-open .app-scroll {
 }
 .ios-confirm-del {
     width: 100%;
+    min-height: 44px;
     border: none;
     border-radius: 999px;
     padding: 12px 16px;
-    background: color-mix(in srgb, var(--err) 16%, var(--fill));
-    color: var(--err);
+    background: var(--pill-free-bg);
+    color: var(--pill-free-fg);
     font-size: var(--fs-md);
     font-weight: 600;
     cursor: pointer;
 }
 .ios-confirm-cancel {
     width: 100%;
+    min-height: 44px;
     border: none;
     border-radius: 999px;
     padding: 11px 16px;
-    background: var(--fill);
+    background: var(--surface-2);
     color: var(--text);
     font-size: var(--fs-sm);
-    font-weight: 500;
+    font-weight: 600;
     cursor: pointer;
 }
 
@@ -816,6 +823,40 @@ html.kb-open .app-scroll {
     justify-content: space-between;
     align-items: center;
     gap: 8px;
+}
+
+/* Larger mobile hit target for chip removal */
+.chip-del-hit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 24px;
+    margin: -4px -6px -4px 4px;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+/* Skeleton Loading States */
+@keyframes skShimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+.sk-box {
+    border-radius: var(--radius-md);
+    background: linear-gradient(90deg, var(--surface) 25%, var(--surface-2) 50%, var(--surface) 75%);
+    background-size: 200% 100%;
+    animation: skShimmer 1.3s ease-in-out infinite;
+}
+.sk-card {
+    height: 88px;
+    margin-bottom: 8px;
+    border: 0.5px solid var(--sep);
+}
+.sk-line {
+    height: 16px;
+    border-radius: 6px;
+    margin-bottom: 10px;
 }
 
 /* Bottom Tab Bar */
@@ -1260,14 +1301,23 @@ html.kb-open .app-scroll {
     padding: 13px 14px;
 }
 .teacher-stream-cell {
-    padding: 10px 12px;
+    padding: 11px 12px;
     display: flex;
     align-items: center;
     gap: 10px;
+    background: var(--bg);
 }
 .sheet-swipe-card {
-    margin-bottom: 6px;
+    margin-bottom: 7px;
     border-radius: var(--radius-sm);
+    background: var(--bg);
+}
+.swipe-card.collapsing {
+    max-height: 0 !important;
+    margin-bottom: 0 !important;
+    border-width: 0 !important;
+    opacity: 0;
+    transition: max-height 0.22s var(--spring), margin-bottom 0.22s var(--spring), opacity 0.16s ease;
 }
 .user-cell {
     padding: 10px 12px;
@@ -1612,8 +1662,8 @@ html.kb-open .app-scroll {
 }
 
 .sec-icon-btn {
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     border-radius: 10px;
     border: none;
     background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -1625,9 +1675,16 @@ html.kb-open .app-scroll {
     flex-shrink: 0;
     transition: transform 0.12s ease, background-color 0.15s ease;
 }
+.sec-icon-btn.neutral {
+    background: var(--surface-2);
+    color: var(--text);
+}
 .sec-icon-btn:active {
     transform: scale(0.92);
     background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.sec-icon-btn.neutral:active {
+    background: var(--sep);
 }
 
 .sec-done-btn {
