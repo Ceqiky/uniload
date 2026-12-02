@@ -190,12 +190,12 @@
         });
     }
 
-    // Cascade entrance only when the "view" really changes (tab / filter / segment),
-    // never on data refreshes — so assigning a stream does not make the list flicker.
+    // Cascade entrance only when switching primary screen/tab — never on filter toggles
+    // or data refreshes, so @formkit/auto-animate and CSS rise-in never fight each other.
     let lastViewKey = '';
+    let animateCleanupTimer = 0;
     function viewKey() {
-        return [state.authStatus, state.tab, state.hubTab, state.balTab, state.streamStatus,
-            state.streamSem, state.streamSplit ? 'sp' : '', state.teacherFilter].join('|');
+        return `${state.authStatus}|${state.tab}`;
     }
     function playEntrance(el) {
         const kids = el.querySelectorAll('.card, .swipe-card, .kpi-box, .hero-card, .dash-card, .profile-hero, .segmented, .ios-group');
@@ -204,6 +204,10 @@
         el.classList.remove('animate');
         void el.offsetWidth; // restart CSS animation
         el.classList.add('animate');
+        clearTimeout(animateCleanupTimer);
+        animateCleanupTimer = setTimeout(() => {
+            el.classList.remove('animate');
+        }, 520);
     }
 
     function renderListSkeleton(count = 4, kind = 'stream') {
@@ -284,11 +288,20 @@
                 const curBtns = curSeg.querySelectorAll('button');
                 const nextBtns = nextSeg.querySelectorAll('button');
                 if (curBtns.length === nextBtns.length) {
+                    let activeChanged = false;
                     curBtns.forEach((b, i) => {
-                        b.classList.toggle('active', nextBtns[i].classList.contains('active'));
+                        const wasAct = b.classList.contains('active');
+                        const willAct = nextBtns[i].classList.contains('active');
+                        if (wasAct !== willAct) activeChanged = true;
+                        b.classList.toggle('active', willAct);
                         if (b.innerHTML !== nextBtns[i].innerHTML) b.innerHTML = nextBtns[i].innerHTML;
                     });
                     curBody.innerHTML = nextBody.innerHTML;
+                    if (activeChanged) {
+                        curBody.classList.remove('tab-body-enter');
+                        void curBody.offsetWidth;
+                        curBody.classList.add('tab-body-enter');
+                    }
                     positionSegThumb(curSeg, false);
                     return true;
                 }
@@ -754,6 +767,7 @@
         if (!state.inboxItems.length) return `<div class="empty-state">${esc(tr('inbox_empty'))}</div>`;
         return state.inboxItems.map((r) => {
             const isComment = r.request_type === 'comment';
+            const isChange = r.request_type === 'request_change';
             let stLbl, pillCls;
             if (isComment) {
                 if (r.status === 'read' || r.status === 'approved') {
@@ -772,6 +786,15 @@
                 pillCls = r.status === 'approved' ? 'pill-ok' : (r.status === 'rejected' ? 'pill-free' : 'pill-vac');
             }
 
+            let changeBadgeHtml = '';
+            if (isChange) {
+                let actText = tr('req_change_badge');
+                if (r.action_kind === 'drop') actText = tr('req_action_drop');
+                else if (r.action_kind === 'reduce') actText = `${tr('req_action_reduce')} → ${fmt(r.requested_credits)} ${tr('cr')}`;
+                else if (r.action_kind === 'transfer') actText = tr('req_action_transfer');
+                changeBadgeHtml = `<div style="margin-top:5px;"><span class="pill pill-lec">${esc(actText)}</span></div>`;
+            }
+
             const tgBtn = r.username ? `
                 <a class="btn btn-ghost btn-sm" style="flex:1;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;" href="https://t.me/${esc(r.username)}" target="_blank">
                     ${icon('send', 12, '', 2.1)}
@@ -780,7 +803,13 @@
 
             let actionsHtml = '';
             if (r.status === 'pending') {
-                if (isComment) {
+                if (isChange) {
+                    actionsHtml = `
+                    <div style="display:flex;gap:8px;margin-top:10px;">
+                        <button class="btn btn-primary btn-sm" style="flex:1;" data-action="apply-inbox-req" data-id="${r.id}">${esc(tr('req_apply_btn'))}</button>
+                        <button class="btn btn-danger btn-sm" data-action="resolve-req" data-id="${r.id}" data-status="rejected">${esc(tr('req_reject'))}</button>
+                    </div>`;
+                } else if (isComment) {
                     actionsHtml = `
                     <div style="display:flex;gap:8px;margin-top:10px;">
                         <button class="btn btn-soft btn-sm" style="flex:1;" data-action="resolve-req" data-id="${r.id}" data-status="read">
@@ -805,11 +834,13 @@
                     <div class="t-md fw-6">
                         ${esc(r.short_name)}
                         ${isComment ? `<span class="t-xs muted" style="font-weight:normal;"> · ${esc(tr('comment_badge'))}</span>` : ''}
+                        ${isChange ? `<span class="t-xs c-accent" style="font-weight:600;"> · ${esc(tr('req_change_badge'))}</span>` : ''}
                     </div>
                     <span class="pill ${pillCls}">${esc(stLbl)}</span>
                 </div>
                 ${r.discipline ? `<div class="t-xs muted" style="margin-top:3px;">${esc(r.discipline)} (${esc(r.groups || '')})</div>` : ''}
-                <div class="t-sm" style="margin-top:6px;background:rgba(255,255,255,0.03);padding:8px 10px;border-radius:8px;">${esc(r.message)}</div>
+                ${changeBadgeHtml}
+                ${r.message && r.message !== 'OK' ? `<div class="t-sm" style="margin-top:6px;background:rgba(128,128,136,0.08);padding:8px 10px;border-radius:8px;">${esc(r.message)}</div>` : ''}
                 ${actionsHtml}
             </article>`;
         }).join('');
@@ -875,7 +906,20 @@
         const profileHero = renderProfileHero();
         if (!h) return profileHero + `<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
         const t = h.teacher;
-        const color = t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)');
+        const isOver = t.year > t.target + 0.05;
+        const color = isOver ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)');
+        const excessCr = Math.max(0, Math.round((t.year - t.target) * 10) / 10);
+
+        const overloadBanner = isOver ? `
+            <div class="overload-banner">
+                <div class="overload-banner-title">${esc(tr('req_overload_banner_title'))} (+${fmt(excessCr)} ${esc(tr('cr'))})</div>
+                <div class="overload-banner-desc">${esc(tr('req_overload_banner_desc'))}</div>
+            </div>` : '';
+
+        const semWarnHtml = (t.sem1_warn || t.sem2_warn) ? `
+            <div style="margin-top:6px;">
+                <span class="sem-warn-pill">⚠ ${esc(tr('sem_skew_warn'))} (${t.sem1_warn ? 'I' : ''}${t.sem1_warn && t.sem2_warn ? ', ' : ''}${t.sem2_warn ? 'II' : ''} ${esc(tr('sem'))})</span>
+            </div>` : '';
 
         const courses = h.streams.map((s) => `
             <article class="card">
@@ -888,27 +932,41 @@
                     <span class="num"><strong>${fmt(s.my_credits)}</strong> ${esc(tr('cr'))} (${s.my_hours} ${esc(tr('hr'))})</span>
                     <span>· ${s.semester} ${esc(tr('sem'))}</span>
                 </div>
+                <div class="course-footer-row">
+                    <span class="t-xs muted">${s.is_split ? `${fmt(s.my_credits)} / ${fmt(s.credits)} ${esc(tr('cr'))}` : ''}</span>
+                    <button type="button" class="btn btn-soft btn-xs" data-action="open-request-change" data-id="${s.id}">
+                        ${esc(tr('req_change_btn'))}
+                    </button>
+                </div>
             </article>`).join('');
 
-        const myRequests = (h.requests || []).filter((x) => x.request_type === 'comment');
+        const myRequests = (h.requests || []).filter((x) => x.request_type === 'comment' || x.request_type === 'request_change');
         const myRequestsHtml = myRequests.length ? `
             <div class="section-bar" style="margin-top:14px;"><span>${esc(tr('my_notes_title'))}</span></div>
-            ${myRequests.slice(0, 5).map((r) => {
+            ${myRequests.slice(0, 8).map((r) => {
                 const isRead = r.status === 'read' || r.status === 'approved';
-                const st = isRead ? tr('note_status_read') : tr('note_status_pending');
-                const pillCls = isRead ? 'pill-ok' : 'pill-vac';
+                const isRej = r.status === 'rejected';
+                const st = isRej ? tr('status_rejected') : (isRead ? (r.request_type === 'request_change' ? tr('status_approved') : tr('note_status_read')) : tr('note_status_pending'));
+                const pillCls = isRej ? 'pill-free' : (isRead ? 'pill-ok' : 'pill-vac');
+                let actLbl = '';
+                if (r.request_type === 'request_change') {
+                    if (r.action_kind === 'drop') actLbl = tr('req_action_drop');
+                    else if (r.action_kind === 'reduce') actLbl = `${tr('req_action_reduce')} → ${fmt(r.requested_credits)} ${tr('cr')}`;
+                    else if (r.action_kind === 'transfer') actLbl = tr('req_action_transfer');
+                }
                 return `
                 <div class="card" style="padding:10px 12px;margin-bottom:8px;">
                     <div class="row-between" style="margin-bottom:4px;">
                         <span class="t-xs muted">${esc(r.created_at || '')}</span>
                         <span class="pill ${pillCls}">${esc(st)}</span>
                     </div>
-                    <div class="t-sm">${esc(r.message)}</div>
+                    ${r.discipline ? `<div class="t-xs fw-6" style="margin-bottom:2px;">${esc(r.discipline)}${actLbl ? ` · <span class="c-accent">${esc(actLbl)}</span>` : ''}</div>` : ''}
+                    ${r.message && r.message !== 'OK' ? `<div class="t-sm">${esc(r.message)}</div>` : ''}
                 </div>`;
             }).join('')}` : '';
 
         const editSvg = icon('pencil', 15, '', 2.1);
-        return profileHero + `
+        return profileHero + overloadBanner + `
         <div class="hero-card num">
             <div class="row-between">
                 <div class="t-lg">${esc(t.full_name)}</div>
@@ -920,6 +978,7 @@
                 <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
                 <strong style="color:${color};">${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))} (${t.hours} ${esc(tr('hr'))})</strong>
             </div>
+            ${semWarnHtml}
             <button class="btn ${h.confirmed_at ? 'btn-ghost' : 'btn-ok'} btn-block" style="margin-top:12px;" data-action="confirm-my-load">
                 ${esc(h.confirmed_at ? tr('my_confirmed') : tr('my_confirm_btn'))}
             </button>

@@ -248,6 +248,13 @@ def migrate():
         if 'academic_year' not in d_cols:
             conn.execute("ALTER TABLE departments ADD COLUMN academic_year TEXT DEFAULT '2022–2023'")
 
+    tr_cols = {r['name'] for r in conn.execute("PRAGMA table_info(teacher_requests)")}
+    if tr_cols:
+        if 'action_kind' not in tr_cols:
+            conn.execute("ALTER TABLE teacher_requests ADD COLUMN action_kind TEXT DEFAULT ''")
+        if 'requested_credits' not in tr_cols:
+            conn.execute("ALTER TABLE teacher_requests ADD COLUMN requested_credits REAL")
+
     conn.commit()
     conn.close()
 

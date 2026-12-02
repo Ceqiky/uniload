@@ -172,6 +172,8 @@
         if (!res.ok || data.ok === false) {
             const err = new Error(data.error || 'error');
             err.code = data.error;
+            err.params = data.params || {};
+            err.status = res.status;
             throw err;
         }
         return data;
@@ -494,6 +496,9 @@
         sheetEl,
         sheetBody,
         showIosConfirm,
+        showOverCapDialog,
+        updateSplitDom,
+        resetSwipeCard,
         openSheet,
         closeSheet,
         refreshActiveSheet,
@@ -1202,18 +1207,43 @@
                 haptic.tap('medium');
                 const tid = Number(actEl.dataset.tid);
                 const s = state.sheetCtx.stream;
-                const body = { item_id: s.id, teacher_id: tid };
+                const body = { item_id: s.id, teacher_id: tid, cap_mode: 'check' };
                 if (state.sheetCtx.replaceTid) {
                     body.replace_teacher_id = state.sheetCtx.replaceTid;
                 }
+                const origCls = actEl.className;
+                const origTxt = actEl.textContent;
                 if (actEl.tagName === 'BUTTON') {
                     actEl.className = 'btn btn-ok btn-sm';
                     actEl.dataset.action = 'remove-one-share';
                     actEl.textContent = tr('in_stream');
                     actEl.disabled = true;
                 }
+                const restoreBtn = () => {
+                    if (actEl.tagName === 'BUTTON') {
+                        actEl.disabled = false;
+                        actEl.className = origCls;
+                        actEl.dataset.action = 'quick-assign';
+                        actEl.textContent = origTxt;
+                    }
+                };
                 try {
-                    const d = await api('/api/tma/assign', { method: 'POST', body });
+                    let d;
+                    try {
+                        d = await api('/api/tma/assign', { method: 'POST', body });
+                    } catch (err) {
+                        if (err.code === 'teacher_over_cap') {
+                            haptic.err();
+                            const choice = await showOverCapDialog(err.params);
+                            if (!choice) {
+                                restoreBtn();
+                                return;
+                            }
+                            d = await api('/api/tma/assign', { method: 'POST', body: { ...body, cap_mode: choice } });
+                        } else {
+                            throw err;
+                        }
+                    }
                     haptic.ok();
                     applyBootstrap(d);
                     const cands = await api(`/api/tma/stream/${s.id}/candidates`);
@@ -1230,20 +1260,32 @@
                         state.sheetCtx.replaceTid = null;
                         renderSheet();
                     }
+                    showToast(tr('saved'), d.undo);
                 } catch (err) {
-                    if (actEl.tagName === 'BUTTON') {
-                        actEl.disabled = false;
-                        actEl.className = 'btn btn-ghost btn-sm';
-                        actEl.dataset.action = 'quick-assign';
-                        actEl.textContent = tr('add_to_stream');
-                    }
-                    showToast(err.message || tr('error'));
+                    restoreBtn();
+                    if (err.code === 'teacher_no_free_cap') showToast(tr('err_no_free_cap'));
+                    else showToast(err.message || tr('err_generic'));
                 }
             } else if (act === 'split-step') {
                 haptic.select();
                 const row = state.sheetCtx.rows[Number(actEl.dataset.idx)];
                 row.credits = Math.max(0.5, Math.round((Number(row.credits) + Number(actEl.dataset.delta)) * 2) / 2);
-                renderSheet();
+                if (!updateSplitDom(state.sheetCtx)) renderSheet();
+            } else if (act === 'split-fit-row') {
+                haptic.select();
+                const idx = Number(actEl.dataset.idx);
+                const row = state.sheetCtx.rows[idx];
+                const s = state.sheetCtx.stream;
+                const tObj = state.teachers.find((x) => x.id === Number(row.teacher_id));
+                if (row && tObj && !tObj.is_vacancy) {
+                    const origShare = (s.allocations || []).find((a) => a.teacher_id === tObj.id)?.credits || 0;
+                    const baseWithout = Math.max(0, tObj.year - origShare);
+                    const maxForTeacher = Math.max(0.5, Math.floor(Math.max(0, tObj.target - baseWithout) * 2 + 1e-6) / 2);
+                    const othersInStream = state.sheetCtx.rows.reduce((acc, r, i) => (i === idx ? acc : acc + Number(r.credits || 0)), 0);
+                    const maxInStream = Math.max(0.5, Math.round((s.credits - othersInStream) * 2) / 2);
+                    row.credits = Math.max(0.5, Math.min(maxForTeacher, maxInStream));
+                    if (!updateSplitDom(state.sheetCtx)) renderSheet();
+                }
             } else if (act === 'split-rm') {
                 haptic.tap();
                 state.sheetCtx.rows.splice(Number(actEl.dataset.idx), 1);
@@ -1254,7 +1296,10 @@
                 const t = state.teachers.find((x) => x.id === tid);
                 if (t) {
                     const used = state.sheetCtx.rows.reduce((a, r) => a + Number(r.credits), 0);
-                    const rem = Math.max(0.5, Math.round((state.sheetCtx.stream.credits - used) * 10) / 10);
+                    let rem = Math.max(0.5, Math.round((state.sheetCtx.stream.credits - used) * 10) / 10);
+                    if (!t.is_vacancy && t.free >= 0.5 && rem > t.free) {
+                        rem = Math.max(0.5, Math.floor(t.free * 2 + 1e-6) / 2);
+                    }
                     state.sheetCtx.rows.push({ teacher_id: t.id, short_name: t.short_name, credits: rem });
                     renderSheet();
                 }
@@ -1280,7 +1325,7 @@
                 if (rows.length) {
                     const others = rows.slice(0, -1).reduce((a, r) => a + Number(r.credits), 0);
                     rows[rows.length - 1].credits = Math.max(0.5, Math.round((state.sheetCtx.stream.credits - others) * 10) / 10);
-                    renderSheet();
+                    if (!updateSplitDom(state.sheetCtx)) renderSheet();
                 }
             } else if (act === 'split-save') {
                 haptic.tap('medium');
@@ -1298,10 +1343,20 @@
                 openSheet({ type: 'bulk' });
             } else if (act === 'exec-bulk') {
                 haptic.tap('medium');
-                const d = await api('/api/tma/bulk-assign', {
-                    method: 'POST',
-                    body: { item_ids: [...state.bulkIds], teacher_id: Number(actEl.dataset.tid), mode: 'smart' },
-                });
+                const body = { item_ids: [...state.bulkIds], teacher_id: Number(actEl.dataset.tid), mode: 'smart', cap_mode: 'check' };
+                let d;
+                try {
+                    d = await api('/api/tma/bulk-assign', { method: 'POST', body });
+                } catch (err) {
+                    if (err.code === 'teacher_over_cap') {
+                        haptic.err();
+                        const choice = await showOverCapDialog(err.params);
+                        if (!choice) return;
+                        d = await api('/api/tma/bulk-assign', { method: 'POST', body: { ...body, cap_mode: choice } });
+                    } else {
+                        throw err;
+                    }
+                }
                 haptic.ok();
                 exitBulkMode(false);
                 closeSheet();
@@ -1452,15 +1507,13 @@
             } else if (act === 'apply-one-sug') {
                 haptic.tap('medium');
                 const sg = state.suggestions[Number(actEl.dataset.idx)];
-                const d = sg.from_teacher
-                    ? await api('/api/tma/transfer', {
-                        method: 'POST',
-                        body: { item_id: sg.stream.id, from_teacher_id: sg.from_teacher.teacher_id, to_teacher_id: sg.candidate.teacher_id },
-                    })
-                    : await api('/api/tma/assign', {
-                        method: 'POST',
-                        body: { item_id: sg.stream.id, teacher_id: sg.candidate.teacher_id },
-                    });
+                const action = {
+                    item_id: sg.stream.id,
+                    teacher_id: sg.candidate.teacher_id,
+                    from_teacher_id: sg.from_teacher?.teacher_id || null,
+                    credits: sg.credits,
+                };
+                const d = await api('/api/tma/apply-plan', { method: 'POST', body: { actions: [action] } });
                 haptic.ok();
                 applyBootstrap(d);
                 showToast(tr('saved'), d.undo);
@@ -1470,6 +1523,7 @@
                     item_id: sg.stream.id,
                     teacher_id: sg.candidate.teacher_id,
                     from_teacher_id: sg.from_teacher?.teacher_id || null,
+                    credits: sg.credits,
                 }));
                 const d = await api('/api/tma/apply-plan', { method: 'POST', body: { actions } });
                 haptic.ok();
@@ -1506,6 +1560,13 @@
                 state.search = '';
                 renderAll();
                 document.getElementById('appScroll')?.scrollTo({ top: 0 });
+            } else if (act === 'apply-inbox-req') {
+                haptic.tap('medium');
+                const d = await api(`/api/tma/inbox/${actEl.dataset.id}/apply`, { method: 'POST' });
+                haptic.ok();
+                state.inboxItems = d.items;
+                applyBootstrap(d);
+                showToast(tr('req_applied_toast'), d.undo);
             } else if (act === 'resolve-req') {
                 haptic.tap('medium');
                 const d = await api(`/api/tma/inbox/${actEl.dataset.id}`, {
@@ -1561,6 +1622,67 @@
                 closeSheet();
                 applyBootstrap(d);
                 showToast(tr('saved'));
+            } else if (act === 'open-request-change') {
+                haptic.tap();
+                const sid = Number(actEl.dataset.id);
+                const s = (state.home?.streams || []).find((x) => x.id === sid);
+                const t = state.home?.teacher;
+                if (!s || !t) return;
+                const myCr = Number(s.my_credits || 0);
+                const excess = Math.max(0, t.year - t.target);
+                let defKind = 'drop';
+                let defCr = Math.max(0.5, Math.round((myCr - 0.5) * 2) / 2);
+                if (excess > 0.05 && excess < myCr - 0.45) {
+                    defKind = 'reduce';
+                    defCr = Math.max(0.5, Math.floor((myCr - excess) * 2 + 1e-6) / 2);
+                }
+                openSheet({
+                    type: 'request-change',
+                    stream: s,
+                    teacher: t,
+                    action_kind: defKind,
+                    requested_credits: defCr,
+                    reason: excess > 0.05 ? tr('req_chip_over') : '',
+                });
+            } else if (act === 'req-change-kind') {
+                haptic.select();
+                if (state.sheetCtx?.type === 'request-change') {
+                    state.sheetCtx.reason = document.getElementById('reqChangeReason')?.value ?? state.sheetCtx.reason;
+                    state.sheetCtx.action_kind = actEl.dataset.val;
+                    renderSheet();
+                }
+            } else if (act === 'req-change-step') {
+                haptic.select();
+                if (state.sheetCtx?.type === 'request-change') {
+                    state.sheetCtx.reason = document.getElementById('reqChangeReason')?.value ?? state.sheetCtx.reason;
+                    const maxR = Math.max(0.5, Math.round((Number(state.sheetCtx.stream.my_credits) - 0.5) * 2) / 2);
+                    const nextV = Math.round((Number(state.sheetCtx.requested_credits || maxR) + Number(actEl.dataset.delta)) * 2) / 2;
+                    state.sheetCtx.requested_credits = Math.min(maxR, Math.max(0.5, nextV));
+                    renderSheet();
+                }
+            } else if (act === 'req-reason-chip') {
+                haptic.select();
+                const ta = document.getElementById('reqChangeReason');
+                if (ta) {
+                    ta.value = actEl.dataset.val;
+                    if (state.sheetCtx) state.sheetCtx.reason = ta.value;
+                }
+            } else if (act === 'submit-request-change') {
+                const ctx = state.sheetCtx;
+                if (!ctx || ctx.type !== 'request-change') return;
+                const reason = (document.getElementById('reqChangeReason')?.value || '').trim();
+                const payload = {
+                    kind: 'request_change',
+                    item_id: ctx.stream.id,
+                    action_kind: ctx.action_kind || 'drop',
+                    requested_credits: ctx.action_kind === 'reduce' ? ctx.requested_credits : null,
+                    message: reason,
+                };
+                const d = await api('/api/tma/my/request', { method: 'POST', body: payload });
+                haptic.ok();
+                closeSheet();
+                applyBootstrap(d);
+                showToast(tr('req_sent_toast'));
             } else if (act === 'onb-tab') {
                 haptic.select();
                 state.onbTab = actEl.dataset.val;
@@ -1608,7 +1730,11 @@
             }
         } catch (err) {
             haptic.err();
+            if (act?.startsWith('swipe-')) {
+                resetSwipeCard?.(actEl.closest('.swipe-card'));
+            }
             if (err.code === 'over_capacity') showToast(tr('err_over'));
+            else if (err.code === 'teacher_no_free_cap') showToast(tr('err_no_free_cap'));
             else if (err.code === 'last_admin') showToast(tr('err_last_admin'));
             else if (err.code === 'invalid_invite') showToast(tr('err_invalid_invite'));
             else showToast(tr('err_generic'));
@@ -1629,6 +1755,10 @@
         } else if (e.target.dataset.action === 'split-input' && state.sheetCtx) {
             const idx = Number(e.target.dataset.idx);
             state.sheetCtx.rows[idx].credits = Math.max(0.5, Number(e.target.value) || 0.5);
+            updateSplitDom(state.sheetCtx);
+        } else if (e.target.dataset.action === 'req-change-input' && state.sheetCtx?.type === 'request-change') {
+            const maxR = Math.max(0.5, Math.round((Number(state.sheetCtx.stream.my_credits) - 0.5) * 2) / 2);
+            state.sheetCtx.requested_credits = Math.min(maxR, Math.max(0.5, Number(e.target.value) || 0.5));
         }
     });
 

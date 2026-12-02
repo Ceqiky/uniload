@@ -2211,13 +2211,74 @@ html.kb-open .app-scroll {
     gap: 8px;
 }
 
+/* Bologna overload warning banner & teacher course actions */
+.overload-banner {
+    background: color-mix(in srgb, var(--err) 11%, var(--surface));
+    border: 0.5px solid color-mix(in srgb, var(--err) 35%, transparent);
+    border-radius: var(--radius-md);
+    padding: 11px 13px;
+    margin-bottom: 12px;
+}
+.overload-banner-title {
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    color: var(--err);
+    margin-bottom: 3px;
+}
+.overload-banner-desc {
+    font-size: var(--fs-xs);
+    color: var(--text);
+    opacity: 0.85;
+    line-height: 1.38;
+}
+.sem-warn-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    background: var(--pill-vac-bg);
+    color: var(--pill-vac-fg);
+}
+.course-footer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 0.5px solid var(--sep);
+}
+.ios-confirm-primary {
+    border: none;
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: var(--fs-md);
+    font-weight: 600;
+    cursor: pointer;
+}
+.ios-confirm-primary:active { opacity: 0.85; }
+
+/* Smooth sub-tab pane entrance */
+@keyframes tabBodyEnter {
+    from { opacity: 0; transform: translate3d(0, 6px, 0); }
+    to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.tab-body-enter {
+    animation: tabBodyEnter 0.20s var(--spring-out) both;
+}
+
 /* Respect system "Reduce Motion" */
 @media (prefers-reduced-motion: reduce) {
     .screen.animate .card, .screen.animate .swipe-card, .screen.animate .kpi-box,
     .screen.animate .hero-card, .screen.animate .dash-card, .screen.animate .profile-hero,
     .screen.animate .segmented, .screen.animate .ios-group, .screen.animate .meter > span, .screen.animate .ring-fg,
     .sheet-scroll.slide-push, .sheet-scroll.slide-pop, .sheet-scroll.slide-reveal,
-    .bulk-check svg, .select-all-box svg {
+    .tab-body-enter, .bulk-check svg, .select-all-box svg {
         animation: none;
     }
     .sheet, .backdrop, .card, .btn, .btn-soft, .chip, .choice-pill, .icon-btn,

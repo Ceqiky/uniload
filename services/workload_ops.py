@@ -70,7 +70,9 @@ def list_teachers(lang):
         tot = totals.get(r['id'], {'sem1': 0.0, 'sem2': 0.0, 'year': 0.0})
         target = r['target_credits_year'] or r['rate'] * 65.0
         pct = round(tot['year'] / target * 100) if target else 0
-        status = 'overload' if pct > 105 else ('underload' if pct < 92 else 'normal')
+        status = 'overload' if tot['year'] > target + 0.05 else ('underload' if pct < 90 else 'normal')
+        t_sem1 = r['target_credits_sem1'] or (target / 2.0)
+        t_sem2 = r['target_credits_sem2'] or (target / 2.0)
         out.append({
             'id': r['id'],
             'full_name': r['full_name'],
@@ -90,6 +92,8 @@ def list_teachers(lang):
             'target': round(target, 1),
             'sem1': round(tot['sem1'], 1),
             'sem2': round(tot['sem2'], 1),
+            'sem1_warn': bool(t_sem1 > 0 and tot['sem1'] > t_sem1 * 1.15 + 0.05),
+            'sem2_warn': bool(t_sem2 > 0 and tot['sem2'] > t_sem2 * 1.15 + 0.05),
             'year': round(tot['year'], 1),
             'hours': round(tot['year'] * HOURS_PER_CREDIT),
             'free': round(target - tot['year'], 1),
@@ -353,41 +357,64 @@ def suggestions(lang):
         reverse=True,
     )
     real_staff = [t for t in teachers if not t['is_vacancy'] and t['code'] not in SPECIAL_CODES]
+    pool_fallback = [t for t in teachers if t.get('is_pool')]
 
     for ot in overloaded:
         cur_from_year = round(ot['year'] + _extra_year(ot['id']), 1)
         excess = round(cur_from_year - ot['target'], 1)
-        if excess <= 1.0:
+        if excess < 0.5:
             continue
         held = []
         for s in streams:
             for a in s['allocations']:
-                if a['teacher_id'] == ot['id'] and a['credits'] <= excess + 5.0:
+                if a['teacher_id'] == ot['id'] and a['credits'] >= 0.5:
                     held.append((abs(a['credits'] - excess), a['credits'], s))
         held.sort(key=lambda x: x[0])
 
         for _, share_cr, s in held:
-            if excess <= 1.0:
+            if excess < 0.5:
                 break
+            # Try full share transfer first; if share_cr > excess + 0.5, try partial split of excess
+            transfer_cr = share_cr if share_cr <= excess + 1.0 else round(int(excess * 2) / 2.0, 2)
+            if transfer_cr < 0.5:
+                continue
             ranked = [
-                c for c in score_candidates(s, real_staff, comp, deg, extra, need_override=share_cr)
-                if c['teacher_id'] != ot['id'] and not c['already'] and c['free'] >= share_cr - EPS
+                c for c in score_candidates(s, real_staff, comp, deg, extra, need_override=transfer_cr)
+                if c['teacher_id'] != ot['id'] and not c['already'] and c['free'] >= transfer_cr - EPS
             ]
+            if not ranked and transfer_cr > 0.5:
+                # Try fitting into the best underloaded colleague's free capacity
+                candidates_with_free = [
+                    c for c in score_candidates(s, real_staff, comp, deg, extra, need_override=0.5)
+                    if c['teacher_id'] != ot['id'] and not c['already'] and c['free'] >= 0.5 - EPS
+                ]
+                if candidates_with_free:
+                    best_part = candidates_with_free[0]
+                    fit_cr = round(min(transfer_cr, int(best_part['free'] * 2) / 2.0), 2)
+                    if fit_cr >= 0.5:
+                        transfer_cr = fit_cr
+                        ranked = [best_part]
+            if not ranked and pool_fallback:
+                ranked = [
+                    c for c in score_candidates(s, pool_fallback, comp, deg, extra, need_override=transfer_cr)
+                    if c['teacher_id'] != ot['id'] and not c['already']
+                ]
             if not ranked:
                 continue
             best = ranked[0]
             before_from_year = round(ot['year'] + _extra_year(ot['id']), 1)
             before_from_pct = round(before_from_year / ot['target'] * 100) if ot['target'] else 0
-            after_from_year = round(before_from_year - share_cr, 1)
+            after_from_year = round(before_from_year - transfer_cr, 1)
             after_from_pct = round(after_from_year / ot['target'] * 100) if ot['target'] else 0
 
-            _add_extra(ot['id'], s['semester'], -share_cr)
-            _add_extra(best['teacher_id'], s['semester'], share_cr)
-            excess = round(excess - share_cr, 1)
+            _add_extra(ot['id'], s['semester'], -transfer_cr)
+            _add_extra(best['teacher_id'], s['semester'], transfer_cr)
+            excess = round(excess - transfer_cr, 1)
             plan.append({
                 'kind': 'rebalance',
                 'stream': s,
-                'credits': share_cr,
+                'credits': transfer_cr,
+                'is_partial': transfer_cr < share_cr - EPS,
                 'from_teacher': {
                     'teacher_id': ot['id'],
                     'short_name': t_by_id[ot['id']]['short_name'],
@@ -463,12 +490,30 @@ def set_allocations(item_id, allocations, actor):
         conn.close()
 
 
-def quick_assign_stream(item_id, teacher_id, actor, replace_teacher_id=None):
-    """Smart 1-tap assignment:
-      * If replace_teacher_id is given -> swaps only that teacher's share to teacher_id.
-      * If stream has free/remaining credits -> assigns remaining credits to teacher_id (preserves co-teachers).
-      * If stream is already full and replace_teacher_id is None -> adds teacher_id as a co-teacher
-        and splits stream credits evenly across all assigned teachers."""
+def _teacher_cap_info(conn, teacher_id):
+    row = conn.execute(
+        "SELECT id, short_name, code, rate, target_credits_year, COALESCE(is_vacancy, 0) AS is_vacancy FROM teachers WHERE id = ?",
+        (teacher_id,),
+    ).fetchone()
+    if not row:
+        raise OpError('teacher_not_found')
+    target = float(row['target_credits_year'] or (float(row['rate'] or 1.0) * 65.0))
+    cur = conn.execute(
+        "SELECT COALESCE(SUM(assigned_credits), 0) AS s FROM assignments WHERE teacher_id = ?",
+        (teacher_id,),
+    ).fetchone()['s']
+    return target, round(float(cur), 2), _is_vacancy(row['code'], row['is_vacancy']), row['short_name']
+
+
+def _floor_half(val):
+    return round(int(max(0.0, float(val)) * 2 + 1e-6) / 2.0, 2)
+
+
+def quick_assign_stream(item_id, teacher_id, actor, replace_teacher_id=None, cap_mode='force'):
+    """Smart 1-tap assignment with Bologna credit ceiling check:
+      * cap_mode='check': raises OpError('teacher_over_cap', ...) if teacher would exceed 100% norm.
+      * cap_mode='fit': assigns only the teacher's remaining free capacity up to 100% (step 0.5).
+      * cap_mode='force': assigns regardless of ceiling (records note in audit log)."""
     teacher_id = int(teacher_id)
     conn = get_db()
     try:
@@ -511,9 +556,45 @@ def quick_assign_stream(item_id, teacher_id, actor, replace_teacher_id=None):
                 for idx, tid in enumerate(existing_ids)
             ]
 
+        old_cr = round(sum(a['credits'] for a in current if a['teacher_id'] == teacher_id), 2)
+        new_cr = round(sum(a['credits'] for a in new_allocs if a['teacher_id'] == teacher_id), 2)
+        delta_cr = round(new_cr - old_cr, 2)
+
+        over_note = ''
+        if delta_cr > EPS and cap_mode in ('check', 'fit'):
+            target, cur_year, is_vac, short_name = _teacher_cap_info(conn, teacher_id)
+            if not is_vac and target > 0 and cur_year + delta_cr > target + 0.05:
+                free = round(max(0.0, target - cur_year), 2)
+                fit_cr = _floor_half(min(delta_cr, free))
+                if cap_mode == 'check':
+                    raise OpError(
+                        'teacher_over_cap',
+                        teacher_id=teacher_id,
+                        teacher_name=short_name,
+                        current=round(cur_year, 1),
+                        target=round(target, 1),
+                        free=round(free, 1),
+                        need=round(delta_cr, 1),
+                        after_year=round(cur_year + delta_cr, 1),
+                        after_percent=round((cur_year + delta_cr) / target * 100),
+                        fit_credits=fit_cr,
+                        can_fit=fit_cr >= 0.5 - EPS,
+                    )
+                if fit_cr < 0.5 - EPS:
+                    raise OpError('teacher_no_free_cap', teacher_name=short_name, target=round(target, 1))
+                # Fit mode: cap teacher_id's share to old_cr + fit_cr, leaving the excess unassigned
+                target_share = round(old_cr + fit_cr, 2)
+                others = [a for a in new_allocs if a['teacher_id'] != teacher_id]
+                new_allocs = others + [{'teacher_id': teacher_id, 'credits': target_share}]
+                over_note = f" [fit {fit_cr}cr]"
+        elif delta_cr > EPS and cap_mode == 'force':
+            target, cur_year, is_vac, _ = _teacher_cap_info(conn, teacher_id)
+            if not is_vac and target > 0 and cur_year + delta_cr > target + 0.05:
+                over_note = ' [over_cap_force]'
+
         _write_allocations(conn, item_id, new_allocs)
         conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TMA_QUICK', ?)",
-                     (f"{actor}: item {item_id} -> teacher {teacher_id}",))
+                     (f"{actor}: item {item_id} -> teacher {teacher_id}{over_note}",))
         conn.commit()
         return snap
     except Exception:
@@ -523,17 +604,18 @@ def quick_assign_stream(item_id, teacher_id, actor, replace_teacher_id=None):
         conn.close()
 
 
-def transfer_share(item_id, from_teacher_id, to_teacher_id, actor):
+def transfer_share(item_id, from_teacher_id, to_teacher_id, actor, cap_mode='force'):
     """Transfers `from_teacher_id`'s share of `item_id` to `to_teacher_id`."""
-    return quick_assign_stream(int(item_id), int(to_teacher_id), actor, replace_teacher_id=int(from_teacher_id))
+    return quick_assign_stream(int(item_id), int(to_teacher_id), actor, replace_teacher_id=int(from_teacher_id), cap_mode=cap_mode)
 
 
-def bulk_assign(item_ids, teacher_id, actor, mode='smart'):
+def bulk_assign(item_ids, teacher_id, actor, mode='smart', cap_mode='force'):
     """Assigns multiple streams in one atomic transaction.
       mode='smart': if stream has remaining > 0 -> fills remaining;
                     else if stream has a vacancy share -> replaces vacancy;
                     else -> assigns full stream to teacher_id.
-      mode='replace': assigns full stream credits to teacher_id."""
+      mode='replace': assigns full stream credits to teacher_id.
+      cap_mode='check'|'fit'|'force': Bologna credit ceiling control."""
     item_ids = [int(i) for i in dict.fromkeys(item_ids)]
     teacher_id = int(teacher_id)
     if not item_ids:
@@ -542,6 +624,8 @@ def bulk_assign(item_ids, teacher_id, actor, mode='smart'):
     try:
         snap = _snapshot(conn, item_ids)
         allocs = _allocations(conn, item_ids)
+        planned = []
+        total_delta = 0.0
         for iid in item_ids:
             item = conn.execute("SELECT credits FROM load_items WHERE id = ?", (iid,)).fetchone()
             if not item:
@@ -562,6 +646,53 @@ def bulk_assign(item_ids, teacher_id, actor, mode='smart'):
                     ]
                 else:
                     new_allocs = [{'teacher_id': teacher_id, 'credits': item['credits']}]
+            old_cr = round(sum(a['credits'] for a in current if a['teacher_id'] == teacher_id), 2)
+            new_cr = round(sum(a['credits'] for a in new_allocs if a['teacher_id'] == teacher_id), 2)
+            delta = round(new_cr - old_cr, 2)
+            total_delta = round(total_delta + delta, 2)
+            planned.append((iid, current, new_allocs, old_cr, delta))
+
+        if total_delta > EPS and cap_mode in ('check', 'fit'):
+            target, cur_year, is_vac, short_name = _teacher_cap_info(conn, teacher_id)
+            if not is_vac and target > 0 and cur_year + total_delta > target + 0.05:
+                free = round(max(0.0, target - cur_year), 2)
+                fit_cr = _floor_half(min(total_delta, free))
+                if cap_mode == 'check':
+                    raise OpError(
+                        'teacher_over_cap',
+                        teacher_id=teacher_id,
+                        teacher_name=short_name,
+                        current=round(cur_year, 1),
+                        target=round(target, 1),
+                        free=round(free, 1),
+                        need=round(total_delta, 1),
+                        after_year=round(cur_year + total_delta, 1),
+                        after_percent=round((cur_year + total_delta) / target * 100),
+                        fit_credits=fit_cr,
+                        can_fit=fit_cr >= 0.5 - EPS,
+                    )
+                if fit_cr < 0.5 - EPS:
+                    raise OpError('teacher_no_free_cap', teacher_name=short_name, target=round(target, 1))
+                # Fit mode across selected streams sequentially until free budget is exhausted
+                budget = fit_cr
+                for iid, current, new_allocs, old_cr, delta in planned:
+                    if delta <= EPS:
+                        _write_allocations(conn, iid, new_allocs)
+                        continue
+                    if budget < 0.5 - EPS:
+                        continue
+                    grant = _floor_half(min(delta, budget))
+                    if grant < 0.5 - EPS:
+                        continue
+                    others = [a for a in new_allocs if a['teacher_id'] != teacher_id]
+                    _write_allocations(conn, iid, others + [{'teacher_id': teacher_id, 'credits': round(old_cr + grant, 2)}])
+                    budget = round(budget - grant, 2)
+                conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TMA_BULK', ?)",
+                             (f"{actor}: items {item_ids} -> teacher {teacher_id} [fit {fit_cr}cr]",))
+                conn.commit()
+                return snap
+
+        for iid, _, new_allocs, _, _ in planned:
             _write_allocations(conn, iid, new_allocs)
         conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TMA_BULK', ?)",
                      (f"{actor}: items {item_ids} -> teacher {teacher_id}",))
@@ -575,7 +706,7 @@ def bulk_assign(item_ids, teacher_id, actor, mode='smart'):
 
 
 def apply_plan(actions, actor):
-    """Applies a batch of balancer actions: [{'item_id', 'teacher_id', 'from_teacher_id'?}]."""
+    """Applies a batch of balancer actions: [{'item_id', 'teacher_id', 'from_teacher_id'?, 'credits'?}]."""
     if not actions:
         raise OpError('nothing_selected')
     conn = get_db()
@@ -586,23 +717,39 @@ def apply_plan(actions, actor):
             iid = int(a['item_id'])
             to_tid = int(a['teacher_id'])
             from_tid = a.get('from_teacher_id')
+            req_cr = a.get('credits')
             item = conn.execute("SELECT credits FROM load_items WHERE id = ?", (iid,)).fetchone()
             if not item:
                 continue
             current = _allocations(conn, [iid]).get(iid, [])
             if from_tid:
                 from_tid = int(from_tid)
-                new_allocs = [
-                    {'teacher_id': to_tid if x['teacher_id'] == from_tid else x['teacher_id'], 'credits': x['credits']}
-                    for x in current
-                ]
+                new_allocs = []
+                transferred = 0.0
+                for x in current:
+                    if x['teacher_id'] == from_tid:
+                        share = float(x['credits'])
+                        move_cr = round(float(req_cr), 2) if req_cr is not None else share
+                        move_cr = min(share, max(0.5, move_cr))
+                        left = round(share - move_cr, 2)
+                        if left >= 0.5 - EPS:
+                            new_allocs.append({'teacher_id': from_tid, 'credits': left})
+                        else:
+                            move_cr = share
+                        transferred = round(transferred + move_cr, 2)
+                    else:
+                        new_allocs.append({'teacher_id': x['teacher_id'], 'credits': x['credits']})
+                if transferred > EPS:
+                    new_allocs.append({'teacher_id': to_tid, 'credits': transferred})
                 _write_allocations(conn, iid, new_allocs)
             else:
                 remaining = round(item['credits'] - sum(x['credits'] for x in current), 2)
                 if remaining > EPS:
-                    new_allocs = [{'teacher_id': x['teacher_id'], 'credits': x['credits']} for x in current]
-                    new_allocs.append({'teacher_id': to_tid, 'credits': remaining})
-                    _write_allocations(conn, iid, new_allocs)
+                    take = round(min(remaining, float(req_cr)), 2) if req_cr is not None else remaining
+                    if take > EPS:
+                        new_allocs = [{'teacher_id': x['teacher_id'], 'credits': x['credits']} for x in current]
+                        new_allocs.append({'teacher_id': to_tid, 'credits': take})
+                        _write_allocations(conn, iid, new_allocs)
         conn.execute("INSERT INTO audit_logs (action, details) VALUES ('TMA_PLAN', ?)", (f"{actor}: {len(actions)} items",))
         conn.commit()
         return snap
@@ -642,35 +789,68 @@ def teacher_home(teacher_id, lang):
     confirmed = conn.execute("""SELECT created_at FROM teacher_requests
                                 WHERE teacher_id = ? AND request_type = 'approve_load'
                                 ORDER BY id DESC LIMIT 1""", (teacher_id,)).fetchone()
-    my_reqs = conn.execute("""SELECT id, request_type, message, status, created_at
-                              FROM teacher_requests WHERE teacher_id = ?
-                              ORDER BY id DESC LIMIT 20""", (teacher_id,)).fetchall()
+    my_reqs = conn.execute("""SELECT r.id, r.request_type, r.load_item_id, r.action_kind, r.requested_credits,
+                                     r.message, r.status, r.created_at,
+                                     d.name_ru, d.name_kk, d.name, li.groups
+                              FROM teacher_requests r
+                              LEFT JOIN load_items li ON li.id = r.load_item_id
+                              LEFT JOIN disciplines d ON d.id = li.discipline_id
+                              WHERE r.teacher_id = ?
+                              ORDER BY r.id DESC LIMIT 20""", (teacher_id,)).fetchall()
     conn.close()
+    reqs_out = []
+    for r in my_reqs:
+        d = dict(r)
+        d['discipline'] = _name(d, lang) if d.get('name_ru') else None
+        for k in ('name', 'name_ru', 'name_kk'):
+            d.pop(k, None)
+        reqs_out.append(d)
     return {
         'teacher': teacher,
         'streams': streams,
         'confirmed_at': confirmed['created_at'] if confirmed else None,
-        'requests': [dict(r) for r in my_reqs],
+        'requests': reqs_out,
     }
 
 
-def create_request(teacher_id, kind, message, item_id=None):
-    if kind not in ('approve_load', 'comment'):
+def create_request(teacher_id, kind, message, item_id=None, action_kind='', requested_credits=None):
+    if kind not in ('approve_load', 'comment', 'request_change'):
         raise OpError('bad_request')
+    action_kind = (action_kind or '').strip()
+    if kind == 'request_change':
+        if action_kind not in ('drop', 'reduce', 'transfer'):
+            raise OpError('bad_request')
+        if not item_id:
+            raise OpError('bad_request')
+        if action_kind == 'reduce':
+            try:
+                requested_credits = round(float(requested_credits), 2)
+            except (TypeError, ValueError):
+                raise OpError('bad_credits')
+            if requested_credits < 0.5 - EPS:
+                raise OpError('bad_credits')
+        else:
+            requested_credits = None
+    else:
+        action_kind = ''
+        requested_credits = None
+
     message = (message or '').strip()[:1000]
     if kind == 'comment' and not message:
         raise OpError('empty_message')
     conn = get_db()
-    conn.execute("""INSERT INTO teacher_requests (teacher_id, request_type, load_item_id, message, status)
-                    VALUES (?, ?, ?, ?, ?)""",
-                 (teacher_id, kind, item_id, message or 'OK', 'approved' if kind == 'approve_load' else 'pending'))
+    conn.execute("""INSERT INTO teacher_requests (teacher_id, request_type, load_item_id, action_kind, requested_credits, message, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                 (teacher_id, kind, item_id, action_kind, requested_credits, message or 'OK',
+                  'approved' if kind == 'approve_load' else 'pending'))
     conn.commit()
     conn.close()
 
 
 def list_requests(lang, teacher_id=None):
     conn = get_db()
-    sql = """SELECT r.id, r.teacher_id, t.short_name, t.full_name, r.request_type, r.message, r.status, r.created_at,
+    sql = """SELECT r.id, r.teacher_id, t.short_name, t.full_name, r.request_type, r.action_kind, r.requested_credits,
+                    r.message, r.status, r.created_at,
                     r.load_item_id, d.name_ru, d.name_kk, d.name, li.groups,
                     u.username, u.telegram_id
              FROM teacher_requests r
@@ -701,6 +881,57 @@ def resolve_request(req_id, status):
     conn.execute("UPDATE teacher_requests SET status = ? WHERE id = ?", (status, req_id))
     conn.commit()
     conn.close()
+
+
+def apply_teacher_request(req_id, actor):
+    """Applies a teacher's structured `request_change` in 1 tap:
+      - drop / transfer: removes this teacher's share from load_item_id (credits return to free pool)
+      - reduce: reduces this teacher's share to requested_credits (difference returns to free pool)
+    Marks the request as approved and returns (undo_snapshot, request_dict)."""
+    conn = get_db()
+    try:
+        req = conn.execute("SELECT * FROM teacher_requests WHERE id = ?", (req_id,)).fetchone()
+        if not req:
+            raise OpError('not_found')
+        req_d = dict(req)
+        item_id = req_d.get('load_item_id')
+        tid = req_d['teacher_id']
+        action_kind = req_d.get('action_kind') or ''
+        snap = {}
+
+        if req_d['request_type'] == 'request_change' and item_id:
+            snap = _snapshot(conn, [item_id])
+            current = _allocations(conn, [item_id]).get(item_id, [])
+            if action_kind in ('drop', 'transfer'):
+                new_allocs = [
+                    {'teacher_id': a['teacher_id'], 'credits': a['credits']}
+                    for a in current if a['teacher_id'] != tid
+                ]
+                _write_allocations(conn, item_id, new_allocs)
+            elif action_kind == 'reduce':
+                target_cr = round(float(req_d.get('requested_credits') or 0), 2)
+                if target_cr < 0.5 - EPS:
+                    raise OpError('bad_credits')
+                new_allocs = []
+                for a in current:
+                    if a['teacher_id'] == tid:
+                        new_allocs.append({'teacher_id': tid, 'credits': min(a['credits'], target_cr)})
+                    else:
+                        new_allocs.append({'teacher_id': a['teacher_id'], 'credits': a['credits']})
+                _write_allocations(conn, item_id, new_allocs)
+            conn.execute(
+                "INSERT INTO audit_logs (action, details) VALUES ('TMA_REQ_APPLY', ?)",
+                (f"{actor}: req #{req_id} ({action_kind}) item {item_id} teacher {tid}",),
+            )
+
+        conn.execute("UPDATE teacher_requests SET status = 'approved' WHERE id = ?", (req_id,))
+        conn.commit()
+        return snap, req_d
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------- directory & curriculum CRUD

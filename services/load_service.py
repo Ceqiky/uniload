@@ -123,12 +123,12 @@ def get_all_teachers_load():
         if target_year > 0:
             percent = round((total_actual / target_year) * 100, 1)
 
-        # Status code and label
-        if percent > 105.0:
+        # Status code and label (Bologna credit ceiling: <=100% allowed, >100% is overload)
+        if total_actual > target_year + 0.05:
             status_code = 'overload'
             status_label = 'Артық жүктеме' if lang == 'kk' else 'Перегрузка'
             badge_class = 'danger'
-        elif percent < 92.0:
+        elif percent < 90.0:
             status_code = 'underload'
             status_label = 'Жүктеме жеткіліксіз' if lang == 'kk' else 'Недогрузка'
             badge_class = 'warning'
@@ -136,6 +136,11 @@ def get_all_teachers_load():
             status_code = 'normal'
             status_label = 'Қалыпты' if lang == 'kk' else 'В норме'
             badge_class = 'success'
+
+        target_sem1 = float(t['target_credits_sem1'] or (target_year / 2.0))
+        target_sem2 = float(t['target_credits_sem2'] or (target_year / 2.0))
+        sem1_overload = target_sem1 > 0 and sem1 > target_sem1 * 1.15 + 0.05
+        sem2_overload = target_sem2 > 0 and sem2 > target_sem2 * 1.15 + 0.05
 
         display_pos = t['position_kk'] if lang == 'kk' and t['position_kk'] else (t['position_ru'] or t['position'])
         display_deg = t['degree_kk'] if lang == 'kk' and t['degree_kk'] else (t['degree_ru'] or t['degree'])
@@ -160,6 +165,8 @@ def get_all_teachers_load():
             'status_code': status_code,
             'status_label': status_label,
             'badge_class': badge_class,
+            'sem1_overload': sem1_overload,
+            'sem2_overload': sem2_overload,
             'competencies': t['competencies']
         })
 

@@ -43,6 +43,7 @@ from services.user_service import (
 from services.workload_ops import (
     OpError,
     apply_plan,
+    apply_teacher_request,
     bulk_assign,
     bulk_delete_streams,
     bulk_delete_teachers,
@@ -83,7 +84,8 @@ def _before_tma():
 
 @tma_bp.errorhandler(OpError)
 def _handle_op_error(err):
-    return jsonify({'ok': False, 'error': err.code, 'params': err.params}), 400
+    status = 409 if err.code == 'teacher_over_cap' else 400
+    return jsonify({'ok': False, 'error': err.code, 'params': err.params}), status
 
 
 def require_perm(perm=None):
@@ -358,7 +360,8 @@ def api_assign():
     item_id = int(data['item_id'])
     teacher_id = int(data['teacher_id'])
     replace_tid = data.get('replace_teacher_id')
-    snap = quick_assign_stream(item_id, teacher_id, _actor(g.auth_payload), replace_tid)
+    cap_mode = data.get('cap_mode', 'force')
+    snap = quick_assign_stream(item_id, teacher_id, _actor(g.auth_payload), replace_tid, cap_mode=cap_mode)
     load_str = describe_teacher_load(teacher_id)
     load_line = f"\n📊 Нагрузка: <b>{load_str}</b>" if load_str else ""
     notify_action(
@@ -393,7 +396,8 @@ def api_bulk_assign():
     item_ids = data.get('item_ids') or []
     teacher_id = int(data['teacher_id'])
     mode = data.get('mode', 'smart')
-    snap = bulk_assign(item_ids, teacher_id, _actor(g.auth_payload), mode=mode)
+    cap_mode = data.get('cap_mode', 'force')
+    snap = bulk_assign(item_ids, teacher_id, _actor(g.auth_payload), mode=mode, cap_mode=cap_mode)
     notify_action(
         g.auth_payload,
         f"📦 <b>Пакетное назначение</b>: {len(item_ids)} поток(ов) → {describe_teacher(teacher_id)}\n👤 {_esc(_actor(g.auth_payload))}",
@@ -472,7 +476,9 @@ def api_my_request():
     kind = data.get('kind', 'comment')
     msg = (data.get('message') or '').strip()
     item_id = data.get('item_id')
-    create_request(tid, kind, msg, item_id)
+    action_kind = data.get('action_kind', '')
+    requested_credits = data.get('requested_credits')
+    create_request(tid, kind, msg, item_id, action_kind=action_kind, requested_credits=requested_credits)
 
     conn = get_db()
     row = conn.execute(
@@ -489,6 +495,21 @@ def api_my_request():
             f"✅ <b>Нагрузка согласована преподавателем</b>\n"
             f"👤 <b>Преподаватель:</b> {_esc(teacher_name)}\n"
             f"📌 <b>Должность:</b> {_esc(pos_deg)}"
+        )
+    elif kind == 'request_change':
+        act_map = {
+            'drop': 'Снять поток с преподавателя',
+            'reduce': f'Уменьшить долю до {requested_credits} кред',
+            'transfer': 'Передать поток другому преподавателю / в фонд',
+        }
+        act_lbl = act_map.get(action_kind, action_kind)
+        stream_line = f"\n📚 <b>Поток:</b> {describe_stream(item_id)}" if item_id else ""
+        note_line = f"\n📝 <b>Причина:</b> «{_esc(msg)}»" if msg else ""
+        notify_text = (
+            f"🛠 <b>Запрос на корректировку нагрузки</b>\n"
+            f"👤 <b>Преподаватель:</b> {_esc(teacher_name)}\n"
+            f"⚡ <b>Действие:</b> {_esc(act_lbl)}"
+            f"{stream_line}{note_line}"
         )
     else:
         stream_line = f"\n📚 <b>Поток / дисциплина:</b> {describe_stream(item_id)}" if item_id else ""
@@ -507,6 +528,25 @@ def api_my_request():
 @require_perm('inbox')
 def api_inbox():
     return jsonify({'ok': True, 'items': list_requests(get_current_lang())})
+
+
+@tma_bp.route('/inbox/<int:req_id>/apply', methods=['POST'])
+@require_perm('assign')
+def api_inbox_apply(req_id):
+    snap, req_row = apply_teacher_request(req_id, _actor(g.auth_payload))
+    lang = get_current_lang()
+    items = list_requests(lang)
+    actor_name = g.auth_payload.get('full_name') or 'Заведующий кафедрой'
+    stream_line = f"\n📚 {describe_stream(req_row['load_item_id'])}" if req_row.get('load_item_id') else ""
+    load_str = describe_teacher_load(req_row['teacher_id'])
+    load_line = f"\n📊 Текущая нагрузка: <b>{load_str}</b>" if load_str else ""
+    notify_action(
+        g.auth_payload,
+        f"✅ <b>Корректировка нагрузки применена</b>{stream_line}{load_line}\n👤 {_esc(actor_name)}",
+        target_teacher_ids=[req_row['teacher_id']],
+        include_admins=False,
+    )
+    return jsonify({'ok': True, 'undo': snap, 'items': items, **_build_bootstrap(lang)})
 
 
 @tma_bp.route('/inbox/<int:req_id>', methods=['POST'])

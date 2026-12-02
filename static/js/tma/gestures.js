@@ -29,7 +29,9 @@
                 active = false;
                 bodyTracking = false;
                 haptic.tap('light');
-                closeSheet({ all: true });
+                sheetEl.style.transition = '';
+                backdropEl.style.transition = '';
+                requestAnimationFrame(() => closeSheet({ all: true }));
                 return true;
             }
             if (!rafId) rafId = requestAnimationFrame(renderDragFrame);
@@ -338,6 +340,24 @@
                 triggerLongPress(target);
             }
         });
+
+        T.resetSwipeCard = (cardEl) => {
+            if (!cardEl) return;
+            delete cardEl.dataset.swipeRemoving;
+            cardEl.classList.remove('collapsing', 'swiped', 'swiping', 'full-swipe');
+            cardEl.style.height = '';
+            const uc = cardEl.querySelector('[data-swipeable="1"]');
+            if (uc) {
+                uc.classList.remove('swiped');
+                uc.style.transition = '';
+                uc.style.transform = '';
+            }
+            const db = cardEl.querySelector('.swipe-del-btn');
+            if (db) {
+                db.style.transition = '';
+                db.style.width = '';
+            }
+        };
     })();
 
     };

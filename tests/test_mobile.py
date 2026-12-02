@@ -744,6 +744,122 @@ class TestTMAAndRBAC(unittest.TestCase):
         self.assertEqual(bss_cr, 10.0)
         conn.close()
 
+    def test_16_bologna_credit_cap_and_teacher_change_requests(self):
+        # Reset to demo workspace with a linked admin for clean Bologna tests
+        admin_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700099, 'first_name': 'BolognaHead'})}
+        self.client.post(
+            '/api/tma/setup-workspace',
+            headers=admin_hdr,
+            json={'full_name': 'Декан Б.Б.', 'dept_name': 'ВТ', 'clean_slate': True},
+        )
+        # Create a real teacher with target = 10.0 credits
+        rt = self.client.post(
+            '/api/tma/teachers',
+            headers=admin_hdr,
+            json={'full_name': 'Тестов Иван Петрович', 'position': 'Преподаватель', 'rate': 0.25, 'target': 10.0},
+        ).get_json()
+        self.assertTrue(rt['ok'])
+        tid = rt['teacher_id']
+
+        # Create two streams: 8.0 cr and 5.0 cr
+        s1 = self.client.post(
+            '/api/tma/streams',
+            headers=admin_hdr,
+            json={'discipline_ru': 'Алгоритмы', 'groups': 'ВТ-11', 'credits': 8.0, 'semester': 1},
+        ).get_json()['item_id']
+        s2 = self.client.post(
+            '/api/tma/streams',
+            headers=admin_hdr,
+            json={'discipline_ru': 'Базы данных', 'groups': 'ВТ-12', 'credits': 5.0, 'semester': 2},
+        ).get_json()['item_id']
+
+        # 1. Assign 8.0 cr -> fits (8/10 = 80%, underload)
+        r1 = self.client.post(
+            '/api/tma/assign',
+            headers=admin_hdr,
+            json={'item_id': s1, 'teacher_id': tid, 'cap_mode': 'check'},
+        )
+        self.assertEqual(r1.status_code, 200)
+
+        # 2. Assign 5.0 cr with cap_mode='check' -> 409 teacher_over_cap (8+5=13 > 10, fit_credits=2.0)
+        r2 = self.client.post(
+            '/api/tma/assign',
+            headers=admin_hdr,
+            json={'item_id': s2, 'teacher_id': tid, 'cap_mode': 'check'},
+        )
+        self.assertEqual(r2.status_code, 409)
+        body2 = r2.get_json()
+        self.assertEqual(body2['error'], 'teacher_over_cap')
+        self.assertTrue(body2['params']['can_fit'])
+        self.assertEqual(body2['params']['fit_credits'], 2.0)
+
+        # 3. Assign with cap_mode='fit' -> takes only 2.0 cr (total = 10.0 / 10.0 = 100%, normal), 3.0 cr remains free
+        r3 = self.client.post(
+            '/api/tma/assign',
+            headers=admin_hdr,
+            json={'item_id': s2, 'teacher_id': tid, 'cap_mode': 'fit'},
+        )
+        self.assertEqual(r3.status_code, 200)
+        d3 = r3.get_json()
+        t_row = next(t for t in d3['teachers'] if t['id'] == tid)
+        self.assertEqual(t_row['year'], 10.0)
+        self.assertEqual(t_row['status'], 'normal')
+        s2_row = next(s for s in d3['streams'] if s['id'] == s2)
+        self.assertEqual(s2_row['assigned'], 2.0)
+        self.assertEqual(s2_row['remaining'], 3.0)
+
+        # 4. Force overload to 10.5 cr (>100% even though <105%) -> must be 'overload'!
+        r_over = self.client.post(
+            '/api/tma/allocations',
+            headers=admin_hdr,
+            json={'item_id': s2, 'allocations': [{'teacher_id': tid, 'credits': 2.5}]},
+        )
+        self.assertEqual(r_over.status_code, 200)
+        t_over = next(t for t in r_over.get_json()['teachers'] if t['id'] == tid)
+        self.assertEqual(t_over['year'], 10.5)
+        self.assertEqual(t_over['status'], 'overload')
+
+        # 5. Teacher links via invite and submits structured request_change (reduce s1 from 8.0 -> 6.0)
+        conn = get_db()
+        inv = conn.execute("SELECT invite_code FROM users WHERE teacher_id = ?", (tid,)).fetchone()['invite_code']
+        conn.close()
+        t_hdr = {'X-Telegram-Init-Data': sign_init_data({'id': 700199, 'first_name': 'Иван'})}
+        self.client.post('/api/tma/redeem-invite', headers=t_hdr, json={'code': inv})
+
+        req_res = self.client.post(
+            '/api/tma/my/request',
+            headers=t_hdr,
+            json={
+                'kind': 'request_change',
+                'item_id': s1,
+                'action_kind': 'reduce',
+                'requested_credits': 6.0,
+                'message': 'Превышение нормы',
+            },
+        )
+        self.assertEqual(req_res.status_code, 200)
+
+        # 6. Admin sees request in inbox and applies in 1 tap
+        inbox = self.client.get('/api/tma/inbox', headers=admin_hdr).get_json()['items']
+        chg = next(r for r in inbox if r['request_type'] == 'request_change' and r['load_item_id'] == s1)
+        self.assertEqual(chg['action_kind'], 'reduce')
+        self.assertEqual(chg['requested_credits'], 6.0)
+
+        app_res = self.client.post(f"/api/tma/inbox/{chg['id']}/apply", headers=admin_hdr)
+        self.assertEqual(app_res.status_code, 200)
+        app_data = app_res.get_json()
+        t_after = next(t for t in app_data['teachers'] if t['id'] == tid)
+        self.assertEqual(t_after['year'], 8.5)  # 6.0 + 2.5
+        s1_after = next(s for s in app_data['streams'] if s['id'] == s1)
+        self.assertEqual(s1_after['assigned'], 6.0)
+        self.assertEqual(s1_after['remaining'], 2.0)
+
+        # Undo restores previous 8.0 cr share on s1
+        u_res = self.client.post('/api/tma/undo', headers=admin_hdr, json={'snapshot': app_data['undo']})
+        self.assertEqual(u_res.status_code, 200)
+        s1_restored = next(s for s in u_res.get_json()['streams'] if s['id'] == s1)
+        self.assertEqual(s1_restored['assigned'], 8.0)
+
 
 if __name__ == '__main__':
     unittest.main()

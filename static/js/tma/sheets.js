@@ -44,6 +44,63 @@
     }
 
 
+    function showOverCapDialog(params = {}) {
+        return new Promise((resolve) => {
+            let el = document.getElementById('iosConfirmBackdrop');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'iosConfirmBackdrop';
+                el.className = 'ios-confirm-backdrop';
+                document.body.appendChild(el);
+            }
+            const name = params.teacher_name || '';
+            const cur = fmt(params.current);
+            const tgt = fmt(params.target);
+            const after = fmt(params.after_year);
+            const afterPct = params.after_percent || 0;
+            const fitCr = fmt(params.fit_credits || 0);
+            const msg = state.lang === 'kk'
+                ? `${name}: ${cur}/${tgt} кред. Толық тағайындасаңыз ${after}/${tgt} кред (${afterPct}%) болады — нормадан асады.`
+                : `${name}: сейчас ${cur}/${tgt} кред. Полное назначение даст ${after}/${tgt} кред (${afterPct}%) — переизбыток сверх нормы.`;
+
+            el.innerHTML = `
+                <div class="ios-confirm-card" role="alertdialog" aria-modal="true">
+                    <div class="t-md fw-7" style="margin-bottom:6px;">${esc(tr('over_cap_title'))}</div>
+                    <div class="ios-confirm-text" style="margin-bottom:14px;">${esc(msg)}</div>
+                    <div class="ios-confirm-actions">
+                        ${params.can_fit ? `
+                            <button type="button" class="ios-confirm-primary" data-overcap="fit">
+                                ${esc(tr('over_cap_fit_btn'))} (+${esc(fitCr)} ${esc(tr('cr'))})
+                            </button>` : ''}
+                        <button type="button" class="ios-confirm-del" data-overcap="force">
+                            ${esc(tr('over_cap_force_btn'))} (${afterPct}%)
+                        </button>
+                        <button type="button" class="ios-confirm-cancel" data-overcap="cancel">
+                            ${esc(tr('cancel_btn'))}
+                        </button>
+                    </div>
+                </div>`;
+            const finish = (choice) => {
+                el.classList.remove('open');
+                el.removeEventListener('click', onClick);
+                resolve(choice);
+            };
+            const onClick = (ev) => {
+                const btn = ev.target.closest('[data-overcap]');
+                if (btn) {
+                    ev.stopPropagation();
+                    const v = btn.dataset.overcap;
+                    finish(v === 'cancel' ? null : v);
+                } else if (ev.target === el) {
+                    finish(null);
+                }
+            };
+            el.addEventListener('click', onClick);
+            requestAnimationFrame(() => el.classList.add('open'));
+        });
+    }
+
+
     // --------------------------------------------------------- Bottom Sheet & Telegram BackButton
     const backdropEl = document.getElementById('sheetBackdrop');
     const sheetEl = document.getElementById('bottomSheet');
@@ -143,8 +200,16 @@
         sheetEl.style.transform = '';
         backdropEl.style.transition = '';
         backdropEl.style.opacity = '';
-        backdropEl.classList.add('open');
-        sheetEl.classList.add('open');
+        if (!wasOpen) {
+            requestAnimationFrame(() => {
+                if (!state.sheetOpen) return;
+                backdropEl.classList.add('open');
+                sheetEl.classList.add('open');
+            });
+        } else {
+            backdropEl.classList.add('open');
+            sheetEl.classList.add('open');
+        }
         syncBackBtn();
     }
 
@@ -448,38 +513,49 @@
                 const takenIds = new Set(ctx.rows.map((r) => Number(r.teacher_id)));
                 const availStaff = state.teachers.filter((t) => !t.is_vacancy && !takenIds.has(t.id));
                 const availVac = state.teachers.filter((t) => t.is_vacancy && !takenIds.has(t.id));
+                const tMap = new Map(state.teachers.map((t) => [t.id, t]));
+                const origMap = new Map((s.allocations || []).map((a) => [a.teacher_id, a.credits]));
 
                 modeBodyHtml = `
                     <div class="row-between t-sm fw-6 num">
                         <span>${esc(tr('split_bar'))}</span>
-                        <span class="${over ? 'c-err' : 'c-ok'}">${fmt(used)} ${esc(tr('split_of'))} ${fmt(s.credits)} ${esc(tr('cr'))}</span>
+                        <span id="splitUsedLbl" class="${over ? 'c-err' : 'c-ok'}">${fmt(used)} ${esc(tr('split_of'))} ${fmt(s.credits)} ${esc(tr('cr'))}</span>
                     </div>
-                    <div class="meter" style="margin-bottom:10px;"><span style="width:${pct}%;background:${over ? 'var(--err)' : 'var(--accent)'};"></span></div>
-                    <div style="display:flex;gap:6px;margin-bottom:10px;">
+                    <div class="meter" style="margin-bottom:10px;"><span id="splitMeterFill" style="width:${pct}%;background:${over ? 'var(--err)' : 'var(--accent)'};"></span></div>
+                    <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
                         <button class="chip" data-action="split-preset" data-parts="2">${esc(tr('split_preset_2'))}</button>
                         <button class="chip" data-action="split-preset" data-parts="3">${esc(tr('split_preset_3'))}</button>
                         <button class="chip" data-action="split-fill">${esc(tr('split_fill'))}</button>
                     </div>
-                    ${ctx.rows.map((r, i) => `
-                        <div class="split-row">
+                    ${ctx.rows.map((r, i) => {
+                        const tObj = tMap.get(Number(r.teacher_id));
+                        const baseWithoutStream = tObj ? Math.max(0, tObj.year - (origMap.get(Number(r.teacher_id)) || 0)) : 0;
+                        const afterYear = baseWithoutStream + Number(r.credits || 0);
+                        const willOver = tObj && !tObj.is_vacancy && tObj.target > 0 && afterYear > tObj.target + 0.05;
+                        return `
+                        <div class="split-row" data-split-row="${i}">
                             <div style="min-width:0;flex:1;">
                                 <div class="t-md" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.short_name)}</div>
-                                <div class="t-xs muted num">${Math.round(r.credits * 30)} ${esc(tr('hr'))}</div>
+                                <div class="t-xs num ${willOver ? 'c-err fw-6' : 'muted'}" data-split-meta="${i}">
+                                    ${Math.round(r.credits * 30)} ${esc(tr('hr'))}${tObj && !tObj.is_vacancy ? ` · ${fmt(afterYear)}/${fmt(tObj.target)} ${esc(tr('cr'))}` : ''}
+                                </div>
                             </div>
+                            ${tObj && !tObj.is_vacancy ? `<button type="button" class="btn btn-ghost btn-xs" data-action="split-fit-row" data-idx="${i}" title="${esc(tr('split_fit_norm'))}">${esc(tr('split_fit_norm'))}</button>` : ''}
                             <div class="stepper num">
                                 <button data-action="split-step" data-idx="${i}" data-delta="-0.5">−</button>
                                 <input type="number" step="0.5" min="0.5" max="${s.credits}" value="${r.credits}" data-action="split-input" data-idx="${i}">
                                 <button data-action="split-step" data-idx="${i}" data-delta="0.5">+</button>
                             </div>
                             <button class="btn btn-danger btn-xs" data-action="split-rm" data-idx="${i}">✕</button>
-                        </div>`).join('')}
+                        </div>`;
+                    }).join('')}
                     ${availStaff.length ? `
                         <div class="form-lbl" style="margin-top:8px;">${esc(tr('split_add'))}</div>
                         <div class="picker-list" style="margin-bottom:10px;">
                             ${availStaff.map((t) => `
                                 <button type="button" class="picker-item" data-action="split-add-btn" data-tid="${t.id}">
                                     <span>${esc(t.short_name)}</span>
-                                    <span class="t-xs muted num">${fmt(t.year)}/${fmt(t.target)} ${esc(tr('cr'))}</span>
+                                    <span class="t-xs ${t.free < 0.5 ? 'c-err' : 'muted'} num">${fmt(t.year)}/${fmt(t.target)} ${esc(tr('cr'))}</span>
                                 </button>`).join('')}
                         </div>` : ''}
                     ${availVac.length ? `
@@ -491,7 +567,7 @@
                                     <span class="t-xs muted num">${fmt(t.year)}/${fmt(t.target)} ${esc(tr('cr'))}</span>
                                 </button>`).join('')}
                         </div>` : ''}
-                    <button class="btn btn-primary btn-block" ${over ? 'disabled style="opacity:0.45;"' : ''} data-action="split-save">
+                    <button id="splitSaveBtn" class="btn btn-primary btn-block" ${over ? 'disabled style="opacity:0.45;"' : ''} data-action="split-save">
                         ${esc(tr('split_save'))}
                     </button>`;
             } else {
@@ -1026,7 +1102,102 @@
                 ${sheetHeader(tr('my_note_btn'))}
                 <textarea id="teacherNoteText" rows="4" class="field-input" placeholder="${esc(tr('my_note_ph'))}" style="margin-bottom:10px;"></textarea>
                 <button class="btn btn-primary btn-block" data-action="submit-note">${esc(tr('my_send'))}</button>`;
+            return;
         }
+
+        if (ctx.type === 'request-change') {
+            const s = ctx.stream;
+            const t = ctx.teacher;
+            const actKind = ctx.action_kind || 'drop';
+            const myCr = Number(s.my_credits || 0);
+            const maxReduce = Math.max(0.5, Math.round((myCr - 0.5) * 2) / 2);
+            const reqCr = Math.min(maxReduce, Math.max(0.5, Number(ctx.requested_credits || maxReduce)));
+            ctx.requested_credits = reqCr;
+            const delta = actKind === 'reduce' ? (reqCr - myCr) : -myCr;
+            const afterYear = Math.max(0, Math.round((t.year + delta) * 10) / 10);
+            const afterPct = t.target ? Math.round((afterYear / t.target) * 100) : 0;
+            const afterColor = afterYear > t.target + 0.05 ? 'var(--err)' : 'var(--ok)';
+            const canReduce = myCr >= 1.0;
+
+            sheetBody.innerHTML = `
+                ${sheetHeader(tr('req_change_title'))}
+                <div class="card" style="background:var(--bg);padding:10px 12px;margin-bottom:12px;">
+                    <div class="t-md fw-6">${esc(s.discipline)}</div>
+                    <div class="t-xs muted num" style="margin-top:2px;">
+                        ${esc(s.groups)} · <strong>${fmt(myCr)} ${esc(tr('cr'))}</strong> (${s.my_hours} ${esc(tr('hr'))}) · ${s.semester} ${esc(tr('sem'))}
+                    </div>
+                </div>
+                <div class="segmented" style="margin-bottom:12px;">
+                    <button type="button" class="${actKind === 'drop' ? 'active' : ''}" data-action="req-change-kind" data-val="drop">${esc(tr('req_action_drop'))}</button>
+                    ${canReduce ? `<button type="button" class="${actKind === 'reduce' ? 'active' : ''}" data-action="req-change-kind" data-val="reduce">${esc(tr('req_action_reduce'))}</button>` : ''}
+                    <button type="button" class="${actKind === 'transfer' ? 'active' : ''}" data-action="req-change-kind" data-val="transfer">${esc(tr('req_action_transfer'))}</button>
+                </div>
+                ${actKind === 'reduce' && canReduce ? `
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('req_new_share'))}</label>
+                    <div class="row-between" style="background:var(--bg);border:0.5px solid var(--sep);border-radius:12px;padding:10px 12px;">
+                        <span class="t-sm muted num">${Math.round(reqCr * 30)} ${esc(tr('hr'))}</span>
+                        <div class="stepper num">
+                            <button type="button" data-action="req-change-step" data-delta="-0.5">−</button>
+                            <input id="reqChangeCredits" type="number" step="0.5" min="0.5" max="${maxReduce}" value="${reqCr}" data-action="req-change-input">
+                            <button type="button" data-action="req-change-step" data-delta="0.5">+</button>
+                        </div>
+                    </div>
+                </div>` : ''}
+                <div class="card" style="background:var(--bg);padding:9px 12px;margin-bottom:12px;">
+                    <div class="row-between t-xs num">
+                        <span class="muted">${esc(tr('req_after_load'))}</span>
+                        <strong style="color:${afterColor};">${fmt(t.year)} → ${fmt(afterYear)} / ${fmt(t.target)} ${esc(tr('cr'))} (${afterPct}%)</strong>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-lbl">${esc(tr('req_reason_lbl'))}</label>
+                    <div class="chips" style="margin:0 0 8px;">
+                        <button type="button" class="chip" data-action="req-reason-chip" data-val="${esc(tr('req_chip_over'))}">${esc(tr('req_chip_over'))}</button>
+                        <button type="button" class="chip" data-action="req-reason-chip" data-val="${esc(tr('req_chip_sched'))}">${esc(tr('req_chip_sched'))}</button>
+                        <button type="button" class="chip" data-action="req-reason-chip" data-val="${esc(tr('req_chip_prof'))}">${esc(tr('req_chip_prof'))}</button>
+                    </div>
+                    <textarea id="reqChangeReason" rows="2" class="field-input" placeholder="${esc(tr('req_reason_ph'))}">${esc(ctx.reason || '')}</textarea>
+                </div>
+                <button type="button" class="btn btn-primary btn-block" data-action="submit-request-change">${esc(tr('my_send'))}</button>`;
+        }
+    }
+
+    function updateSplitDom(ctx) {
+        if (!ctx || ctx.type !== 'stream' || ctx.mode !== 'split') return false;
+        const s = ctx.stream;
+        const used = ctx.rows.reduce((a, r) => a + Number(r.credits || 0), 0);
+        const over = used > s.credits + 0.01;
+        const pct = Math.min(100, Math.round((used / s.credits) * 100));
+        const usedLbl = document.getElementById('splitUsedLbl');
+        const fill = document.getElementById('splitMeterFill');
+        const saveBtn = document.getElementById('splitSaveBtn');
+        if (!usedLbl || !fill || !saveBtn) return false;
+        usedLbl.className = over ? 'c-err' : 'c-ok';
+        usedLbl.textContent = `${fmt(used)} ${tr('split_of')} ${fmt(s.credits)} ${tr('cr')}`;
+        fill.style.width = `${pct}%`;
+        fill.style.background = over ? 'var(--err)' : 'var(--accent)';
+        saveBtn.disabled = over;
+        saveBtn.style.opacity = over ? '0.45' : '';
+
+        const tMap = new Map(state.teachers.map((t) => [t.id, t]));
+        const origMap = new Map((s.allocations || []).map((a) => [a.teacher_id, a.credits]));
+        ctx.rows.forEach((r, i) => {
+            const rowEl = sheetBody.querySelector(`[data-split-row="${i}"]`);
+            if (!rowEl) return;
+            const inp = rowEl.querySelector('input[data-action="split-input"]');
+            if (inp && document.activeElement !== inp) inp.value = String(r.credits);
+            const meta = rowEl.querySelector(`[data-split-meta="${i}"]`);
+            if (meta) {
+                const tObj = tMap.get(Number(r.teacher_id));
+                const baseWithout = tObj ? Math.max(0, tObj.year - (origMap.get(Number(r.teacher_id)) || 0)) : 0;
+                const afterYear = baseWithout + Number(r.credits || 0);
+                const willOver = tObj && !tObj.is_vacancy && tObj.target > 0 && afterYear > tObj.target + 0.05;
+                meta.className = `t-xs num ${willOver ? 'c-err fw-6' : 'muted'}`;
+                meta.textContent = `${Math.round(r.credits * 30)} ${tr('hr')}${tObj && !tObj.is_vacancy ? ` · ${fmt(afterYear)}/${fmt(tObj.target)} ${tr('cr')}` : ''}`;
+            }
+        });
+        return true;
     }
 
     function renderSheet() {
@@ -1057,6 +1228,8 @@
             sheetBody,
             a4ModalEl,
             showIosConfirm,
+            showOverCapDialog,
+            updateSplitDom,
             captureAppScroll,
             restoreAppScrollIfIdle,
             syncBackBtn,
