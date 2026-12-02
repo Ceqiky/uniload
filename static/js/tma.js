@@ -1952,7 +1952,7 @@
                 active = false;
                 bodyTracking = false;
                 haptic.tap('light');
-                closeSheet();
+                closeSheet({ all: true });
                 return true;
             }
             if (!rafId) rafId = requestAnimationFrame(renderDragFrame);
@@ -1985,7 +1985,7 @@
             sheetEl.style.transition = '';
             backdropEl.style.transition = '';
             if (dy > 75 || (dy > 32 && velocity > 0.45)) {
-                closeSheet();
+                closeSheet({ all: true });
             } else {
                 sheetEl.style.transform = '';
                 backdropEl.style.opacity = '';
@@ -2840,7 +2840,7 @@
             return;
         }
 
-        if (e.target === backdropEl) { closeSheet(); return; }
+        if (e.target === backdropEl) { closeSheet({ all: true }); return; }
 
         if (e.target.closest('#identityPill') && state.devCanSwitch) {
             haptic.tap();
