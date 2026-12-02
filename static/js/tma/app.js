@@ -1568,11 +1568,6 @@
                 state.balTab = 'recs';
                 renderAll();
                 document.getElementById('appScroll')?.scrollTo({ top: 0 });
-            } else if (act === 'toggle-stream-view') {
-                haptic.select();
-                state.streamViewMode = state.streamViewMode === 'grouped' ? 'flat' : 'grouped';
-                try { localStorage.setItem('uniload_stream_view', state.streamViewMode); } catch (_) {}
-                renderMain();
             } else if (act === 'toggle-disc-group') {
                 haptic.select();
                 const dgk = actEl.dataset.dgk;

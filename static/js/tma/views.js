@@ -354,7 +354,7 @@
         let patchedInPlace = false;
         if (!state.perms.has('view_all')) { el.innerHTML = renderTeacherHomeScreen(); }
         else if (state.tab === 'streams') {
-            const grouped = state.streamViewMode === 'grouped' && !(state.bulkMode && state.bulkScope === 'streams');
+            const grouped = !(state.bulkMode && state.bulkScope === 'streams');
             patchedInPlace = applyListHtml(el, renderStreamsView(), grouped ? 'data-dgk' : 'data-sid');
         }
         else if (state.tab === 'teachers') patchedInPlace = applyListHtml(el, renderTeachersView(), 'data-tid');
@@ -418,7 +418,7 @@
         const plusSvg = icon('plus', 18, '', 2.3);
         const checkSvg = icon('check', 13, '', 2.6);
         const inStreamBulk = state.bulkMode && state.bulkScope === 'streams';
-        const isGrouped = state.streamViewMode === 'grouped' && !inStreamBulk;
+        const isGrouped = !inStreamBulk;
         const allVisSelected = list.length > 0 && list.every((s) => state.bulkIds.has(s.id));
 
         const guideHtml = renderNextStepGuide(overMap);
@@ -440,15 +440,10 @@
                     <span class="num">${esc(tr('streams_found'))}: <strong>${list.length}</strong></span>
                     ${tagsHtml}
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;">
-                    <button type="button" class="view-mode-btn" data-action="toggle-stream-view">
-                        ${esc(isGrouped ? tr('view_grouped') : tr('view_flat'))} ▾
-                    </button>
-                    ${canAssign ? `
-                    <button type="button" class="sec-icon-btn" data-action="open-stream-form" aria-label="${esc(tr('add_stream'))}">
-                        ${plusSvg}
-                    </button>` : ''}
-                </div>
+                ${canAssign ? `
+                <button type="button" class="sec-icon-btn" data-action="open-stream-form" aria-label="${esc(tr('add_stream'))}">
+                    ${plusSvg}
+                </button>` : ''}
             </div>`;
         }
 
