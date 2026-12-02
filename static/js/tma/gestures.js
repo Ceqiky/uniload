@@ -183,7 +183,7 @@
             if (!cell) return;
             cell.style.transform = `translate3d(${dx}px, 0, 0)`;
             if (delBtn) {
-                delBtn.style.width = `${Math.max(82, Math.abs(dx))}px`;
+                delBtn.style.width = `${Math.max(96, Math.abs(dx))}px`;
             }
         };
 
@@ -282,8 +282,8 @@
                     if (dx < -34) {
                         targetCell.classList.add('swiped');
                         targetCard.classList.add('swiped');
-                        targetCell.style.transform = 'translate3d(-82px, 0, 0)';
-                        if (targetDel) targetDel.style.width = '82px';
+                        targetCell.style.transform = 'translate3d(-96px, 0, 0)';
+                        if (targetDel) targetDel.style.width = '96px';
                     } else {
                         targetCell.classList.remove('swiped');
                         targetCard.classList.remove('swiped');
@@ -309,7 +309,7 @@
             isFullSwipe = false;
             sx = e.touches[0].clientX;
             sy = e.touches[0].clientY;
-            base = cell.classList.contains('swiped') ? -82 : 0;
+            base = cell.classList.contains('swiped') ? -96 : 0;
             dx = base;
             lock = null;
 
