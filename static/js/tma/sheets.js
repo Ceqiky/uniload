@@ -348,13 +348,74 @@
         return (staffHtml || `<div class="empty-state" style="padding:12px 0;">${esc(tr('nothing_found'))}</div>`) + vacHtml;
     }
 
+    function sheetHeader(title, rightHtml = '') {
+        const backSvg = icon('chevronLeft', 18, '', 2.4);
+        return `
+            <div class="sheet-title-row">
+                <div class="sheet-title-left">
+                    <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
+                    <div class="t-lg" style="min-width:0;">${esc(title)}</div>
+                </div>
+                ${rightHtml}
+            </div>`;
+    }
+
     function _doRenderSheet(ctx) {
         if (!ctx) return;
 
         if (ctx.type === 'loading') {
-            sheetBody.innerHTML = `
-                <div class="sk-box sk-line" style="width:62%;height:22px;margin-bottom:8px;"></div>
-                <div class="sk-box sk-line" style="width:44%;height:14px;margin-bottom:16px;"></div>
+            const backSvg = icon('chevronLeft', 18, '', 2.4);
+            const titleHtml = ctx.title
+                ? `<div class="t-lg" style="min-width:0;">${esc(ctx.title)}</div>`
+                : `<div class="sk-box sk-line" style="width:58%;height:20px;margin-bottom:0;"></div>`;
+            const subHtml = ctx.subtitle
+                ? `<div class="t-sm muted num" style="margin:2px 0 12px;">${esc(ctx.subtitle)}</div>`
+                : `<div class="sk-box sk-line" style="width:46%;height:13px;margin:4px 0 14px;"></div>`;
+            const head = `
+                <div class="sheet-title-row" style="margin-bottom:3px;">
+                    <div class="sheet-title-left">
+                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
+                        ${titleHtml}
+                    </div>
+                </div>
+                ${subHtml}`;
+
+            if (ctx.kind === 'teacher') {
+                sheetBody.innerHTML = head + `
+                    <div class="kpi-grid">
+                        <div class="sk-box" style="height:56px;border-radius:var(--radius-md);"></div>
+                        <div class="sk-box" style="height:56px;border-radius:var(--radius-md);"></div>
+                        <div class="sk-box" style="height:56px;border-radius:var(--radius-md);"></div>
+                    </div>
+                    <div class="sk-box" style="height:42px;border-radius:12px;margin-bottom:12px;"></div>
+                    ${Array.from({ length: 4 }, (_, i) => `
+                        <div class="sk-cand">
+                            <div style="flex:1;min-width:0;">
+                                <div class="sk-box sk-line" style="width:${68 - (i % 2) * 14}%;height:14px;margin-bottom:6px;"></div>
+                                <div class="sk-box sk-line" style="width:44%;height:11px;margin-bottom:0;"></div>
+                            </div>
+                            <div class="sk-box sk-pill" style="width:52px;"></div>
+                        </div>`).join('')}`;
+                return;
+            }
+
+            if (ctx.kind === 'stream') {
+                sheetBody.innerHTML = head + `
+                    <div class="sk-box sk-seg"></div>
+                    <div class="sk-box sk-line" style="width:34%;height:11px;margin-bottom:8px;"></div>
+                    ${Array.from({ length: 3 }, (_, i) => `
+                        <div class="sk-cand">
+                            <div class="sk-box sk-circle" style="width:38px;height:38px;"></div>
+                            <div style="flex:1;min-width:0;">
+                                <div class="sk-box sk-line" style="width:${56 + (i % 2) * 14}%;height:14px;margin-bottom:6px;"></div>
+                                <div class="sk-box sk-line" style="width:70%;height:11px;margin-bottom:0;"></div>
+                            </div>
+                            <div class="sk-box sk-pill" style="width:74px;height:32px;border-radius:10px;"></div>
+                        </div>`).join('')}`;
+                return;
+            }
+
+            sheetBody.innerHTML = head + `
                 <div class="sk-box sk-card" style="height:64px;"></div>
                 <div class="sk-box sk-card" style="height:64px;"></div>
                 <div class="sk-box sk-card" style="height:64px;"></div>`;
@@ -602,9 +663,7 @@
             const headerHint = isSelf ? `<div class="t-xs muted" style="margin-bottom:12px;">${esc(tr('my_profile_hint'))}</div>` : '';
 
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:${isSelf ? '4px' : '10px'};">
-                    ${esc(title)}
-                </div>
+                ${sheetHeader(title)}
                 ${headerHint}
                 ${!ctx.hire && !isSelf ? `
                 <div class="segmented">
@@ -683,7 +742,7 @@
         if (ctx.type === 'stream-form') {
             const f = ctx.form;
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:10px;">${esc(f.id ? tr('s_form_edit') : tr('s_form_new'))}</div>
+                ${sheetHeader(f.id ? tr('s_form_edit') : tr('s_form_new'))}
                 <div class="form-group">
                     <label class="form-lbl">${esc(tr('lbl_disc_ru'))}</label>
                     <input id="sfDiscRu" class="field-input" value="${esc(f.discipline_ru)}" placeholder="Компьютерные сети">
@@ -744,7 +803,7 @@
             const cleanName = (u.teacher_short_name || u.full_name || '').replace(/\s*\(.*?\)\s*/g, '');
             const roles = ['teacher', 'viewer', 'admin'];
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:4px;">${esc(cleanName)}</div>
+                ${sheetHeader(cleanName)}
                 <div class="t-xs muted" style="margin-bottom:12px;">${esc(tr('lbl_role'))}</div>
                 <div style="display:flex;flex-direction:column;gap:8px;">
                     ${roles.map((r) => `
@@ -760,7 +819,7 @@
             const uf = ctx.form || (ctx.form = { full_name: '', role: 'viewer', teacher_id: null });
             const staffList = (state.teachers || []).filter((t) => !t.is_vacancy);
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:10px;">${esc(tr('u_form_new'))}</div>
+                ${sheetHeader(tr('u_form_new'))}
                 <div class="form-group">
                     <label class="form-lbl">${esc(tr('lbl_fio'))}</label>
                     <input id="ufName" class="field-input" value="${esc(uf.full_name)}" placeholder="${esc(tr('ph_fio'))}">
@@ -794,7 +853,7 @@
         if (ctx.type === 'dept-form') {
             const d = state.department;
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:10px;">${esc(tr('dept_title'))}</div>
+                ${sheetHeader(tr('dept_title'))}
                 <div class="form-group">
                     <label class="form-lbl">${esc(tr('lbl_dept_ru'))}</label>
                     <input id="dfNameRu" class="field-input" value="${esc(d.name_ru)}">
@@ -820,7 +879,7 @@
         if (ctx.type === 'user-profile-form') {
             const fn = ctx.full_name || '';
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:10px;">${esc(tr('my_profile_edit_title'))}</div>
+                ${sheetHeader(tr('my_profile_edit_title'))}
                 <div class="form-group">
                     <label class="form-lbl">${esc(tr('lbl_fio'))}</label>
                     <input id="upFullName" class="field-input" value="${esc(fn)}" placeholder="${esc(tr('ph_fio'))}">
@@ -896,7 +955,7 @@
             const staffSorted = state.teachers.filter((t) => !t.is_vacancy).sort((a, b) => b.free - a.free);
             const vacSorted = state.teachers.filter((t) => t.is_vacancy).sort((a, b) => (Number(!!a.is_pool) - Number(!!b.is_pool)) || (b.free - a.free));
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:4px;">${esc(tr('bulk_assign_btn'))} (${selected.length})</div>
+                ${sheetHeader(`${tr('bulk_assign_btn')} (${selected.length})`)}
                 <div class="t-sm muted num" style="margin-bottom:12px;">Σ <strong>${fmt(sumCr)} ${esc(tr('cr'))}</strong> (${Math.round(sumCr * 30)} ${esc(tr('hr'))})</div>
                 <div class="t-xs fw-7 muted" style="margin-bottom:7px;">${esc(tr('all_teachers'))}</div>
                 ${staffSorted.map((t) => `
@@ -925,7 +984,7 @@
 
         if (ctx.type === 'stream-filters') {
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:14px;">${esc(tr('filters_title'))}</div>
+                ${sheetHeader(tr('filters_title'))}
                 <div class="form-group">
                     <label class="form-lbl">${esc(tr('filter_sem_lbl'))}</label>
                     <div class="segmented" style="margin-bottom:4px;">
@@ -950,7 +1009,7 @@
 
         if (ctx.type === 'note') {
             sheetBody.innerHTML = `
-                <div class="t-lg" style="margin-bottom:10px;">${esc(tr('my_note_btn'))}</div>
+                ${sheetHeader(tr('my_note_btn'))}
                 <textarea id="teacherNoteText" rows="4" class="field-input" placeholder="${esc(tr('my_note_ph'))}" style="margin-bottom:10px;"></textarea>
                 <button class="btn btn-primary btn-block" data-action="submit-note">${esc(tr('my_send'))}</button>`;
         }

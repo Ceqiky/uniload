@@ -204,18 +204,20 @@
     }
 
 
-    const _autoAnimatedEls = new WeakSet();
+    const _autoAnimCtrls = new WeakMap();
     function attachAutoAnimate(root) {
         if (!root || typeof window.autoAnimate !== 'function') return;
         const targets = root.matches && root.matches('[data-auto-animate]')
             ? [root]
             : root.querySelectorAll('[data-auto-animate]');
         targets.forEach((el) => {
-            if (_autoAnimatedEls.has(el)) return;
-            _autoAnimatedEls.add(el);
+            if (_autoAnimCtrls.has(el)) return;
             try {
-                window.autoAnimate(el, { duration: 220, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-            } catch (_) {}
+                const ctrl = window.autoAnimate(el, { duration: 220, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+                _autoAnimCtrls.set(el, ctrl || null);
+            } catch (_) {
+                _autoAnimCtrls.set(el, null);
+            }
         });
     }
     window.addEventListener('tma:autoanimate-ready', () => {
@@ -276,7 +278,16 @@
         const nextKeys = new Set(nextChildren.map((c) => c.getAttribute(keyAttr)).filter(Boolean));
         if (nextKeys.size !== nextChildren.length) return false;
 
-        // Remove cards no longer present (triggers autoAnimate exit & reflow)
+        let hadSwipeCollapsed = false;
+        curMap.forEach((node, k) => {
+            if (!nextKeys.has(k) && node.dataset.swipeRemoving === '1') {
+                hadSwipeCollapsed = true;
+            }
+        });
+        const ctrl = hadSwipeCollapsed ? _autoAnimCtrls.get(curList) : null;
+        if (ctrl?.disable) ctrl.disable();
+
+        // Remove cards no longer present
         curMap.forEach((node, k) => {
             if (!nextKeys.has(k)) node.remove();
         });
@@ -295,6 +306,10 @@
                 curList.insertBefore(incoming, refNode);
             }
         });
+
+        if (ctrl?.enable) {
+            requestAnimationFrame(() => ctrl.enable());
+        }
         return true;
     }
 
@@ -663,7 +678,13 @@
                 }
                 if (!state.perms.has('assign')) return;
                 haptic.tap();
-                openSheet({ type: 'loading' });
+                const sPreview = state.streams.find((x) => x.id === id);
+                openSheet({
+                    type: 'loading',
+                    kind: 'stream',
+                    title: sPreview?.discipline || '',
+                    subtitle: sPreview ? `${sPreview.groups} · ${fmt(sPreview.credits)} ${tr('cr')} · ${sPreview.semester} ${tr('sem')}` : '',
+                });
                 try {
                     const d = await api(`/api/tma/stream/${id}/candidates`);
                     if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
@@ -1286,7 +1307,13 @@
                     return;
                 }
                 haptic.tap();
-                openSheet({ type: 'loading' });
+                const tPreview = state.teachers.find((x) => x.id === tid);
+                openSheet({
+                    type: 'loading',
+                    kind: 'teacher',
+                    title: tPreview?.full_name || tPreview?.short_name || '',
+                    subtitle: tPreview ? `${tPreview.position}${tPreview.degree ? ` · ${tPreview.degree}` : ''} · ${tPreview.rate} ${tr('rate_short')}` : '',
+                });
                 try {
                     const d = await api(`/api/tma/teacher/${tid}`);
                     if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
@@ -1329,7 +1356,14 @@
                     return;
                 }
                 haptic.tap();
-                openSheet({ type: 'loading' });
+                const sPreview = state.streams.find((x) => x.id === id)
+                    || (state.sheetCtx?.streams || []).find((x) => x.id === id);
+                openSheet({
+                    type: 'loading',
+                    kind: 'stream',
+                    title: sPreview?.discipline || '',
+                    subtitle: sPreview ? `${sPreview.groups} · ${sPreview.semester} ${tr('sem')}` : '',
+                });
                 try {
                     const d = await api(`/api/tma/stream/${id}/candidates`);
                     if (state.sheetOpen && state.sheetCtx?.type === 'loading') {
