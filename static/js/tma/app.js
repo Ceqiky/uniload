@@ -11,10 +11,49 @@
         || new URLSearchParams(location.search).get('tgWebAppStartParam')
         || '';
 
+    const ICONS = {
+        trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
+        pencil: '<path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/>',
+        chevronLeft: '<polyline points="15 18 9 12 15 6"/>',
+        x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+        check: '<polyline points="20 6 9 17 4 12"/>',
+        plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+        filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+        search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+        fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+        table: '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/>',
+        upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+        download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+        copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        send: '<path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/>',
+    };
+    function icon(name, size = 18, cls = '', stroke = 2) {
+        const body = ICONS[name];
+        if (!body) return '';
+        const c = cls ? ` class="${cls}"` : '';
+        return `<svg${c} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    }
+
     function syncTheme() {
+        const root = document.documentElement;
         const dark = tg?.colorScheme ? tg.colorScheme === 'dark'
             : window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        root.dataset.theme = dark ? 'dark' : 'light';
+        const tp = tg?.themeParams || {};
+        const map = {
+            bg_color: '--tg-theme-bg-color',
+            secondary_bg_color: '--tg-theme-secondary-bg-color',
+            section_bg_color: '--tg-theme-section-bg-color',
+            text_color: '--tg-theme-text-color',
+            hint_color: '--tg-theme-hint-color',
+            button_color: '--tg-theme-button-color',
+            button_text_color: '--tg-theme-button-text-color',
+            section_separator_color: '--tg-theme-section-separator-color',
+            destructive_text_color: '--tg-theme-destructive-text-color',
+        };
+        Object.keys(map).forEach((k) => {
+            if (tp[k]) root.style.setProperty(map[k], tp[k]);
+        });
         try {
             tg?.setHeaderColor?.('secondary_bg_color');
             tg?.setBackgroundColor?.('secondary_bg_color');
@@ -165,11 +204,156 @@
     }
 
 
+    const _autoAnimatedEls = new WeakSet();
+    function attachAutoAnimate(root) {
+        if (!root || typeof window.autoAnimate !== 'function') return;
+        const targets = root.matches && root.matches('[data-auto-animate]')
+            ? [root]
+            : root.querySelectorAll('[data-auto-animate]');
+        targets.forEach((el) => {
+            if (_autoAnimatedEls.has(el)) return;
+            _autoAnimatedEls.add(el);
+            try {
+                window.autoAnimate(el, { duration: 220, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+            } catch (_) {}
+        });
+    }
+    window.addEventListener('tma:autoanimate-ready', () => {
+        attachAutoAnimate(document);
+    });
+
+    function positionSegThumb(seg, instant = false) {
+        if (!seg) return;
+        const active = seg.querySelector('button.active');
+        if (!active) return;
+        let thumb = seg.querySelector(':scope > .seg-thumb');
+        let created = false;
+        if (!thumb) {
+            thumb = document.createElement('span');
+            thumb.className = 'seg-thumb';
+            thumb.setAttribute('aria-hidden', 'true');
+            seg.insertBefore(thumb, seg.firstChild);
+            seg.classList.add('has-thumb');
+            created = true;
+        }
+        const apply = (noAnim) => {
+            const w = active.offsetWidth;
+            const x = active.offsetLeft;
+            if (!w) return false;
+            if (noAnim) thumb.style.transition = 'none';
+            thumb.style.width = `${w}px`;
+            thumb.style.transform = `translate3d(${x}px, 0, 0)`;
+            if (noAnim) {
+                void thumb.offsetHeight;
+                thumb.style.transition = '';
+            }
+            return true;
+        };
+        const noAnim = instant || created;
+        if (!apply(noAnim)) {
+            requestAnimationFrame(() => apply(noAnim));
+        }
+    }
+
+    function syncSegThumbs(root = document, instant = false) {
+        if (!root) return;
+        root.querySelectorAll('.segmented').forEach((seg) => positionSegThumb(seg, instant));
+    }
+
+    window.addEventListener('resize', () => {
+        requestAnimationFrame(() => syncSegThumbs(document, true));
+    });
+
+    function patchAnimatedList(curList, nextList, keyAttr) {
+        if (!curList || !nextList) return false;
+        attachAutoAnimate(curList);
+        const curMap = new Map();
+        Array.from(curList.children).forEach((child) => {
+            const k = child.getAttribute(keyAttr);
+            if (k) curMap.set(k, child);
+        });
+        const nextChildren = Array.from(nextList.children);
+        const nextKeys = new Set(nextChildren.map((c) => c.getAttribute(keyAttr)).filter(Boolean));
+        if (nextKeys.size !== nextChildren.length) return false;
+
+        // Remove cards no longer present (triggers autoAnimate exit & reflow)
+        curMap.forEach((node, k) => {
+            if (!nextKeys.has(k)) node.remove();
+        });
+
+        // Insert/reorder/update remaining cards in-place
+        nextChildren.forEach((incoming, idx) => {
+            const k = incoming.getAttribute(keyAttr);
+            const existing = curMap.get(k);
+            const refNode = curList.children[idx] || null;
+            if (existing) {
+                if (existing.dataset.swipeRemoving === '1') return;
+                if (existing.className !== incoming.className) existing.className = incoming.className;
+                if (existing.innerHTML !== incoming.innerHTML) existing.innerHTML = incoming.innerHTML;
+                if (existing !== refNode) curList.insertBefore(existing, refNode);
+            } else {
+                curList.insertBefore(incoming, refNode);
+            }
+        });
+        return true;
+    }
+
+    function syncBulkSelectionDom(scope, changedIds = null) {
+        const root = scope === 'teacher-streams'
+            ? document.getElementById('sheetBody')
+            : document.getElementById('mainScreen');
+        if (!root) return false;
+        const idAttr = scope === 'teachers' ? 'data-tid' : 'data-sid';
+
+        const checkSvg = icon('check', 13, '', 2.6);
+        const updateCard = (card) => {
+            const cid = Number(card.getAttribute(idAttr));
+            const sel = state.bulkIds.has(cid);
+            card.classList.toggle('selected', sel);
+            const chk = card.querySelector('.bulk-check');
+            if (chk) chk.innerHTML = sel ? checkSvg : '';
+        };
+
+        if (changedIds && changedIds.length) {
+            changedIds.forEach((cid) => {
+                const card = root.querySelector(`.swipe-card[${idAttr}="${cid}"]`);
+                if (card) updateCard(card);
+            });
+        } else {
+            root.querySelectorAll(`.swipe-card[${idAttr}]`).forEach(updateCard);
+        }
+
+        const selBtn = root.querySelector('.bulk-bar-top .select-all-btn');
+        if (selBtn) {
+            const cards = root.querySelectorAll(`.swipe-card[${idAttr}]`);
+            let allSel = cards.length > 0;
+            cards.forEach((c) => {
+                if (!state.bulkIds.has(Number(c.getAttribute(idAttr)))) allSel = false;
+            });
+            selBtn.classList.toggle('active', allSel);
+            selBtn.setAttribute('aria-label', allSel ? tr('bulk_deselect_vis') : tr('bulk_select_vis'));
+            const box = selBtn.querySelector('.select-all-box');
+            if (box) box.innerHTML = allSel ? checkSvg : '';
+            const cntEl = selBtn.querySelector('.c-accent');
+            if (cntEl) cntEl.textContent = String(state.bulkIds.size);
+        }
+
+        const bar = document.getElementById('bulkActionBar');
+        if (bar && bar.classList.contains('visible') && bar.dataset.scope === scope) {
+            const barCnt = bar.querySelector('.bulk-bar-label .c-accent');
+            if (barCnt) barCnt.textContent = String(state.bulkIds.size);
+        } else {
+            renderBulkBar();
+        }
+        return true;
+    }
+
     function enterBulkMode(scope, id) {
         if (!state.perms.has('assign') || !scope || !id) return;
         const numId = Number(id);
         if (!numId) return;
-        if (!state.bulkMode || state.bulkScope !== scope) {
+        const alreadyInScope = state.bulkMode && state.bulkScope === scope;
+        if (!alreadyInScope) {
             state.bulkMode = true;
             state.bulkScope = scope;
             state.bulkIds.clear();
@@ -182,6 +366,10 @@
             }
         } else {
             state.bulkIds.add(numId);
+        }
+        if (alreadyInScope && state.bulkMode) {
+            syncBulkSelectionDom(scope, [numId]);
+            return;
         }
         if (scope === 'teacher-streams') {
             renderSheet();
@@ -259,10 +447,16 @@
         roleName,
         esc,
         fmt,
+        ICONS,
+        icon,
         api,
         applyBootstrap,
         enterBulkMode,
         exitBulkMode,
+        attachAutoAnimate,
+        patchAnimatedList,
+        positionSegThumb,
+        syncSegThumbs,
         showToast,
         loadInbox,
         loadUsers,
@@ -392,11 +586,8 @@
                 visIds.forEach((id) => { if (allSel) state.bulkIds.delete(id); else state.bulkIds.add(id); });
                 if (!state.bulkIds.size) {
                     exitBulkMode();
-                } else if (state.bulkScope === 'teacher-streams') {
-                    renderSheet();
-                    renderBulkBar();
                 } else {
-                    renderAll();
+                    syncBulkSelectionDom(state.bulkScope);
                 }
             } else if (act === 'swipe-del-stream') {
                 haptic.tap('medium');
@@ -633,9 +824,11 @@
                 haptic.select();
                 const mode = actEl.dataset.mode;
                 state.importReplace = (mode === 'replace');
+                const seg = actEl.closest('.segmented');
                 document.querySelectorAll('.import-mode-seg button').forEach((b) => {
                     b.classList.toggle('active', b.dataset.mode === mode);
                 });
+                if (seg) positionSegThumb(seg, false);
                 const hintEl = document.getElementById('importModeHint');
                 if (hintEl) {
                     hintEl.textContent = tr(state.importReplace ? 'import_mode_replace_desc' : 'import_mode_append_desc');

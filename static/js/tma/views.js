@@ -4,7 +4,7 @@
     window.TMA = window.TMA || {};
 
     window.TMA.initViews = function initViews(T) {
-        const { tg, state, tr, roleName, esc, fmt } = T;
+        const { tg, state, tr, roleName, esc, fmt, icon, attachAutoAnimate, patchAnimatedList, positionSegThumb, syncSegThumbs } = T;
         const loadInbox = (...a) => T.loadInbox(...a);
         const loadUsers = (...a) => T.loadUsers(...a);
         const reasonText = (...a) => T.reasonText(...a);
@@ -63,7 +63,7 @@
         const uname = state.user.username || tgUser?.username || '';
         const isAdmin = state.user.role === 'admin';
         const d = state.department || {};
-        const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
+        const editSvg = icon('pencil', 15, '', 2.1);
         return `
         <div class="profile-hero">
             <div class="profile-top">
@@ -118,26 +118,19 @@
         if (input.value !== state.search) input.value = state.search;
         document.getElementById('searchClear').style.display = state.search ? 'block' : 'none';
 
-        // One compact segmented row per tab — no horizontally scrolling chip strips
-        // (they drifted diagonally under the finger and ate vertical space).
+        // One compact segmented row per tab — persistent DOM so .seg-thumb glides smoothly.
         const chipsEl = document.getElementById('filterChips');
         const filterBtn = document.getElementById('filterBtn');
-        const seg = (defs, cur, action) => `
-            <div class="segmented filter-seg">
-                ${defs.map(([k, lbl, cnt]) => `
-                    <button type="button" class="${cur === k ? 'active' : ''}" data-action="${action}" data-val="${k}">
-                        <span>${esc(lbl)}</span><span class="seg-count num">${cnt}</span>
-                    </button>`).join('')}
-            </div>`;
-
+        let defs, cur, action;
         if (state.tab === 'streams') {
             const free = state.streams.filter((s) => s.status !== 'full').length;
-            chipsEl.className = 'filter-row';
-            chipsEl.innerHTML = seg([
+            defs = [
                 ['all', tr('f_all'), state.streams.length],
                 ['free', tr('f_free'), free],
                 ['assigned', tr('f_assigned'), state.streams.length - free],
-            ], state.streamStatus, 'stream-status');
+            ];
+            cur = state.streamStatus;
+            action = 'stream-status';
             if (filterBtn) {
                 filterBtn.style.display = '';
                 document.getElementById('filterDot').style.display = (state.streamSem || state.streamSplit) ? 'block' : 'none';
@@ -145,13 +138,40 @@
         } else {
             if (filterBtn) filterBtn.style.display = 'none';
             const staff = state.teachers.filter((t) => !t.is_vacancy);
-            chipsEl.className = 'filter-row';
-            chipsEl.innerHTML = seg([
+            defs = [
                 ['all', tr('tf_all'), state.teachers.length],
                 ['staff', tr('tf_staff'), staff.length],
                 ['vacancy', tr('tf_vac'), state.teachers.length - staff.length],
                 ['imbalance', tr('tf_imb_short'), staff.filter((t) => t.status === 'overload' || t.status === 'underload').length],
-            ], state.teacherFilter, 'teacher-filter');
+            ];
+            cur = state.teacherFilter;
+            action = 'teacher-filter';
+        }
+
+        const segKey = `${state.tab}:${state.lang}`;
+        chipsEl.className = 'filter-row';
+        const existingSeg = chipsEl.dataset.segKey === segKey ? chipsEl.querySelector('.segmented.filter-seg') : null;
+        if (existingSeg) {
+            defs.forEach(([k, , cnt]) => {
+                const btn = existingSeg.querySelector(`button[data-val="${k}"]`);
+                if (!btn) return;
+                btn.classList.toggle('active', cur === k);
+                const cEl = btn.querySelector('.seg-count');
+                if (cEl) cEl.textContent = String(cnt);
+            });
+            positionSegThumb(existingSeg, false);
+        } else {
+            chipsEl.dataset.segKey = segKey;
+            chipsEl.innerHTML = `
+                <div class="segmented filter-seg has-thumb">
+                    <span class="seg-thumb" aria-hidden="true"></span>
+                    ${defs.map(([k, lbl, cnt]) => `
+                        <button type="button" class="${cur === k ? 'active' : ''}" data-action="${action}" data-val="${k}">
+                            <span>${esc(lbl)}</span><span class="seg-count num">${cnt}</span>
+                        </button>`).join('')}
+                </div>`;
+            const newSeg = chipsEl.querySelector('.segmented.filter-seg');
+            positionSegThumb(newSeg, true);
         }
     }
 
@@ -186,6 +206,70 @@
         el.classList.add('animate');
     }
 
+    function applyListHtml(el, html, keyAttr) {
+        const curLists = Array.from(el.querySelectorAll('[data-auto-animate]'));
+        if (curLists.length) {
+            const tpl = document.createElement('template');
+            tpl.innerHTML = html;
+            const nextLists = Array.from(tpl.content.querySelectorAll('[data-auto-animate]'));
+            const sameShape = nextLists.length === curLists.length &&
+                curLists.every((node, i) => node.getAttribute('data-auto-animate') === nextLists[i].getAttribute('data-auto-animate'));
+            if (sameShape) {
+                const curBar = el.querySelector('.section-bar');
+                const nextBar = tpl.content.querySelector('.section-bar');
+                if (curBar && nextBar && curBar.outerHTML !== nextBar.outerHTML) {
+                    curBar.replaceWith(nextBar);
+                }
+                const curHeads = el.querySelectorAll('.sticky-head');
+                const nextHeads = tpl.content.querySelectorAll('.sticky-head');
+                if (curHeads.length === nextHeads.length) {
+                    curHeads.forEach((h, i) => {
+                        if (h.innerHTML !== nextHeads[i].innerHTML) h.innerHTML = nextHeads[i].innerHTML;
+                    });
+                }
+                let ok = true;
+                for (let i = 0; i < curLists.length; i++) {
+                    if (!patchAnimatedList(curLists[i], nextLists[i], keyAttr)) { ok = false; break; }
+                }
+                if (ok) return;
+            }
+        }
+        el.innerHTML = html;
+        attachAutoAnimate(el);
+    }
+
+    function applySegmentedTabHtml(el, html, segKey, bodyId) {
+        const curSeg = el.querySelector(`[data-seg-key="${segKey}"]`);
+        const curBody = el.querySelector(`#${bodyId}`);
+        if (curSeg && curBody) {
+            const tpl = document.createElement('template');
+            tpl.innerHTML = html;
+            const nextSeg = tpl.content.querySelector(`[data-seg-key="${segKey}"]`);
+            const nextBody = tpl.content.querySelector(`#${bodyId}`);
+            if (nextSeg && nextBody) {
+                const curDash = el.querySelector('.dash-card, .profile-hero');
+                const nextDash = tpl.content.querySelector('.dash-card, .profile-hero');
+                if (curDash && nextDash && curDash.outerHTML !== nextDash.outerHTML) {
+                    curDash.replaceWith(nextDash);
+                }
+                const curBtns = curSeg.querySelectorAll('button');
+                const nextBtns = nextSeg.querySelectorAll('button');
+                if (curBtns.length === nextBtns.length) {
+                    curBtns.forEach((b, i) => {
+                        b.classList.toggle('active', nextBtns[i].classList.contains('active'));
+                        if (b.innerHTML !== nextBtns[i].innerHTML) b.innerHTML = nextBtns[i].innerHTML;
+                    });
+                    curBody.innerHTML = nextBody.innerHTML;
+                    positionSegThumb(curSeg, false);
+                    return true;
+                }
+            }
+        }
+        el.innerHTML = html;
+        syncSegThumbs(el, true);
+        return false;
+    }
+
     function renderMain() {
         const scroller = document.getElementById('appScroll');
         const prevScroll = scroller ? scroller.scrollTop : 0;
@@ -199,19 +283,20 @@
             </div>`;
             return;
         }
-        if (state.authStatus === 'unlinked') { el.innerHTML = renderUnlinkedScreen(); return; }
+        if (state.authStatus === 'unlinked') { el.innerHTML = renderUnlinkedScreen(); syncSegThumbs(el, true); return; }
         if (state.authStatus !== 'ok') { el.innerHTML = renderDevLoginScreen(); return; }
+        let patchedInPlace = false;
         if (!state.perms.has('view_all')) { el.innerHTML = renderTeacherHomeScreen(); }
-        else if (state.tab === 'streams') el.innerHTML = renderStreamsView();
-        else if (state.tab === 'teachers') el.innerHTML = renderTeachersView();
-        else if (state.tab === 'balance') el.innerHTML = renderBalanceView();
-        else el.innerHTML = renderHubView();
+        else if (state.tab === 'streams') applyListHtml(el, renderStreamsView(), 'data-sid');
+        else if (state.tab === 'teachers') applyListHtml(el, renderTeachersView(), 'data-tid');
+        else if (state.tab === 'balance') patchedInPlace = applySegmentedTabHtml(el, renderBalanceView(), 'balance', 'balanceTabBody');
+        else patchedInPlace = applySegmentedTabHtml(el, renderHubView(), 'hub', 'hubTabBody');
         if (scroller && prevScroll > 0) scroller.scrollTop = prevScroll;
 
         const key = viewKey();
         if (key !== lastViewKey) {
             lastViewKey = key;
-            playEntrance(el);
+            if (!patchedInPlace) playEntrance(el);
         } else {
             el.classList.remove('animate');
         }
@@ -228,7 +313,8 @@
             `<button type="button" class="filter-pill" data-action="clear-stream-filters">${esc(t)}</button>`
         ).join('');
 
-        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const plusSvg = icon('plus', 18, '', 2.3);
+        const checkSvg = icon('check', 13, '', 2.6);
         const inStreamBulk = state.bulkMode && state.bulkScope === 'streams';
         const allVisSelected = list.length > 0 && list.every((s) => state.bulkIds.has(s.id));
 
@@ -238,7 +324,7 @@
             topStrip = `<div class="section-bar bulk-bar-top">
                 <div class="section-left">
                     <button type="button" class="select-all-btn ${allVisSelected ? 'active' : ''}" data-action="bulk-select-visible" aria-label="${esc(allVisSelected ? tr('bulk_deselect_vis') : tr('bulk_select_vis'))}">
-                        <span class="select-all-box">${allVisSelected ? '✓' : ''}</span>
+                        <span class="select-all-box">${allVisSelected ? checkSvg : ''}</span>
                         <span class="num t-xs muted"><strong class="c-accent">${selCnt}</strong> / ${list.length}</span>
                     </button>
                 </div>
@@ -262,7 +348,7 @@
 
         const semOrder = [...new Set(list.map((s) => s.semester))].sort((a, b) => a - b);
         const showGroupHeaders = semOrder.length > 1;
-        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+        const trashSvg = icon('trash', 14, '', 2);
 
         const renderStreamCard = (s) => {
             const sel = inStreamBulk && state.bulkIds.has(s.id);
@@ -293,7 +379,7 @@
                 </button>` : ''}
                 <div class="stream-cell ${canAssign ? 'tap' : ''}" ${canAssign ? 'data-swipeable="1" data-selectable="1" data-scope="streams"' : ''} data-action="open-stream" data-id="${s.id}">
                     <div class="stream-row">
-                        ${inStreamBulk ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                        ${inStreamBulk ? `<div class="bulk-check">${sel ? checkSvg : ''}</div>` : ''}
                         <div class="stream-body">
                             <div class="stream-head">
                                 <div class="stream-title">${esc(s.discipline)}</div>
@@ -320,10 +406,10 @@
                 const items = list.filter((s) => s.semester === sem);
                 return `<section class="list-section">
                     <div class="sticky-head"><span>${sem} ${esc(tr('sem'))}</span><span class="num">${items.length}</span></div>
-                    ${items.map(renderStreamCard).join('')}
+                    <div class="list-items" data-auto-animate="streams-sem-${sem}">${items.map(renderStreamCard).join('')}</div>
                 </section>`;
             }).join('')
-            : list.map(renderStreamCard).join('');
+            : `<div class="list-items" data-auto-animate="streams-flat">${list.map(renderStreamCard).join('')}</div>`;
 
         return topStrip + bodyHtml;
     }
@@ -346,12 +432,13 @@
 
         const inTeacherBulk = state.bulkMode && state.bulkScope === 'teachers';
         const allVisSelected = list.length > 0 && list.every((t) => state.bulkIds.has(t.id));
-        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+        const plusSvg = icon('plus', 18, '', 2.3);
+        const checkSvg = icon('check', 13, '', 2.6);
         const topBar = (canAssign && inTeacherBulk)
             ? `<div class="section-bar bulk-bar-top">
                 <div class="section-left">
                     <button type="button" class="select-all-btn ${allVisSelected ? 'active' : ''}" data-action="bulk-select-visible" aria-label="${esc(allVisSelected ? tr('bulk_deselect_vis') : tr('bulk_select_vis'))}">
-                        <span class="select-all-box">${allVisSelected ? '✓' : ''}</span>
+                        <span class="select-all-box">${allVisSelected ? checkSvg : ''}</span>
                         <span class="num t-xs muted"><strong class="c-accent">${state.bulkIds.size}</strong> / ${list.length}</span>
                     </button>
                 </div>
@@ -363,9 +450,9 @@
 
         if (!list.length) return topBar + `<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
 
-        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+        const trashSvg = icon('trash', 14, '', 2);
 
-        return topBar + list.map((t) => {
+        return topBar + `<div class="list-items" data-auto-animate="teachers">${list.map((t) => {
             const sel = inTeacherBulk && state.bulkIds.has(t.id);
             const color = t.is_vacancy ? 'var(--warn)'
                 : (t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)'));
@@ -383,7 +470,7 @@
                 </button>` : ''}
                 <div class="teacher-cell" ${canAssign ? 'data-swipeable="1" data-selectable="1" data-scope="teachers"' : ''} data-action="open-teacher" data-id="${t.id}">
                     <div class="stream-row">
-                        ${inTeacherBulk ? `<div class="bulk-check">${sel ? '✓' : ''}</div>` : ''}
+                        ${inTeacherBulk ? `<div class="bulk-check">${sel ? checkSvg : ''}</div>` : ''}
                         <div class="stream-body">
                             <div class="row-start">
                                 <div>
@@ -407,7 +494,7 @@
                     </div>
                 </div>
             </article>`;
-        }).join('');
+        }).join('')}</div>`;
     }
 
     function renderBalanceDashboard() {
@@ -498,7 +585,8 @@
     function renderBalanceView() {
         const imbalanceCnt = state.teachers.filter((t) => !t.is_vacancy && (t.status === 'overload' || t.status === 'underload')).length;
         const seg = `
-        <div class="segmented">
+        <div class="segmented has-thumb" data-seg-key="balance">
+            <span class="seg-thumb" aria-hidden="true"></span>
             <button class="${state.balTab === 'recs' ? 'active' : ''}" data-action="bal-tab" data-val="recs">
                 ${esc(tr('bal_tab_recs'))}${state.suggestions.length ? ` (${state.suggestions.length})` : ''}
             </button>
@@ -507,66 +595,69 @@
             </button>
         </div>`;
         const kpi = renderBalanceDashboard() + seg;
-        if (state.balTab === 'attn') return kpi + renderBalanceAttention();
+        let body = '';
+        if (state.balTab === 'attn') {
+            body = renderBalanceAttention();
+        } else if (!state.suggestions.length) {
+            body = `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
+        } else {
+            const headerStrip = `
+            <div class="section-bar">
+                <span class="num">${esc(tr('bal_recs_count'))}: ${state.suggestions.length}</span>
+                <button class="link-btn" data-action="apply-all-plan">${esc(tr('bal_apply_all_short'))}</button>
+            </div>`;
 
-        if (!state.suggestions.length) {
-            return kpi + `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
+            const cards = state.suggestions.map((sg, idx) => {
+                const s = sg.stream;
+                const c = sg.candidate;
+                const ft = sg.from_teacher;
+                const fromHtml = ft
+                    ? `<span class="${ft.status === 'overload' ? 'c-warn' : 'muted'}">${esc(ft.short_name)} (${ft.percent}%)</span> → `
+                    : `<span class="c-warn">${esc(tr('unassigned'))}</span> → `;
+                const why = (c.reasons || []).map(reasonText).filter(Boolean).join(' · ');
+                const candBefore = `${fmt(c.year)} ${esc(tr('cr'))} (${c.percent ?? Math.round((c.year / (c.target || 1)) * 100)}%)`;
+                const candAfter = `${fmt(c.after_year ?? (c.year + sg.credits))} ${esc(tr('cr'))} (${c.after_percent ?? Math.round(((c.year + sg.credits) / (c.target || 1)) * 100)}%)`;
+                const donorRow = ft ? `
+                    <div class="bal-effect-row num">
+                        <span class="muted">${esc(ft.short_name)}</span>
+                        <span>${fmt(ft.year)} (${ft.percent}%) → <strong class="c-ok">${fmt(ft.after_year ?? (ft.year - sg.credits))} (${ft.after_percent ?? Math.round(((ft.year - sg.credits) / (ft.target || 1)) * 100)}%)</strong></span>
+                    </div>` : '';
+                return `
+                <article class="card">
+                    <div class="stream-head">
+                        <div class="stream-title">${esc(s.discipline)}</div>
+                        <span class="t-xs muted num">${c.score}%</span>
+                    </div>
+                    <div class="stream-groups">${esc(s.groups)} · ${fmt(sg.credits)} ${esc(tr('cr'))} · ${s.semester} ${esc(tr('sem'))}</div>
+                    <div class="t-sm" style="margin:8px 0 4px;">
+                        ${fromHtml}<strong>${esc(c.short_name)}</strong>
+                        <span class="muted t-xs num">(+${fmt(c.free)})</span>
+                    </div>
+                    <div class="bal-effect">
+                        ${donorRow}
+                        <div class="bal-effect-row num">
+                            <span class="muted">${esc(c.short_name)}</span>
+                            <span>${candBefore} → <strong class="c-accent">${candAfter}</strong></span>
+                        </div>
+                    </div>
+                    ${why ? `<div class="why-line t-xs">${esc(why)}</div>` : ''}
+                    <button class="btn btn-soft btn-block" data-action="apply-one-sug" data-idx="${idx}">
+                        ${esc(tr('bal_transfer_short'))} ${fmt(sg.credits)} ${esc(tr('cr'))} → ${esc(c.short_name)}
+                    </button>
+                </article>`;
+            }).join('');
+            body = headerStrip + cards;
         }
 
-        const headerStrip = `
-        <div class="section-bar">
-            <span class="num">${esc(tr('bal_recs_count'))}: ${state.suggestions.length}</span>
-            <button class="link-btn" data-action="apply-all-plan">${esc(tr('bal_apply_all_short'))}</button>
-        </div>`;
-
-        const cards = state.suggestions.map((sg, idx) => {
-            const s = sg.stream;
-            const c = sg.candidate;
-            const ft = sg.from_teacher;
-            const fromHtml = ft
-                ? `<span class="${ft.status === 'overload' ? 'c-warn' : 'muted'}">${esc(ft.short_name)} (${ft.percent}%)</span> → `
-                : `<span class="c-warn">${esc(tr('unassigned'))}</span> → `;
-            const why = (c.reasons || []).map(reasonText).filter(Boolean).join(' · ');
-            const candBefore = `${fmt(c.year)} ${esc(tr('cr'))} (${c.percent ?? Math.round((c.year / (c.target || 1)) * 100)}%)`;
-            const candAfter = `${fmt(c.after_year ?? (c.year + sg.credits))} ${esc(tr('cr'))} (${c.after_percent ?? Math.round(((c.year + sg.credits) / (c.target || 1)) * 100)}%)`;
-            const donorRow = ft ? `
-                <div class="bal-effect-row num">
-                    <span class="muted">${esc(ft.short_name)}</span>
-                    <span>${fmt(ft.year)} (${ft.percent}%) → <strong class="c-ok">${fmt(ft.after_year ?? (ft.year - sg.credits))} (${ft.after_percent ?? Math.round(((ft.year - sg.credits) / (ft.target || 1)) * 100)}%)</strong></span>
-                </div>` : '';
-            return `
-            <article class="card">
-                <div class="stream-head">
-                    <div class="stream-title">${esc(s.discipline)}</div>
-                    <span class="t-xs muted num">${c.score}%</span>
-                </div>
-                <div class="stream-groups">${esc(s.groups)} · ${fmt(sg.credits)} ${esc(tr('cr'))} · ${s.semester} ${esc(tr('sem'))}</div>
-                <div class="t-sm" style="margin:8px 0 4px;">
-                    ${fromHtml}<strong>${esc(c.short_name)}</strong>
-                    <span class="muted t-xs num">(+${fmt(c.free)})</span>
-                </div>
-                <div class="bal-effect">
-                    ${donorRow}
-                    <div class="bal-effect-row num">
-                        <span class="muted">${esc(c.short_name)}</span>
-                        <span>${candBefore} → <strong class="c-accent">${candAfter}</strong></span>
-                    </div>
-                </div>
-                ${why ? `<div class="why-line t-xs">${esc(why)}</div>` : ''}
-                <button class="btn btn-soft btn-block" data-action="apply-one-sug" data-idx="${idx}">
-                    ${esc(tr('bal_transfer_short'))} ${fmt(sg.credits)} ${esc(tr('cr'))} → ${esc(c.short_name)}
-                </button>
-            </article>`;
-        }).join('');
-
-        return kpi + headerStrip + cards;
+        return `${kpi}<div id="balanceTabBody">${body}</div>`;
     }
 
     function renderHubView() {
         const isAdmin = state.user.role === 'admin';
         const profileHero = renderProfileHero();
         const seg = isAdmin ? `
-            <div class="segmented">
+            <div class="segmented has-thumb" data-seg-key="hub">
+                <span class="seg-thumb" aria-hidden="true"></span>
                 <button class="${state.hubTab === 'inbox' ? 'active' : ''}" data-action="hub-tab" data-val="inbox">
                     ${esc(tr('hub_inbox'))}${state.inboxPending ? ` (${state.inboxPending})` : ''}
                 </button>
@@ -574,18 +665,19 @@
                 <button class="${state.hubTab === 'access' ? 'active' : ''}" data-action="hub-tab" data-val="access">${esc(tr('hub_access'))}</button>
             </div>` : '';
 
-        if (!isAdmin || state.hubTab === 'reports') return profileHero + seg + renderReportsPane();
-        if (state.hubTab === 'inbox') return profileHero + seg + renderInboxPane();
-        return profileHero + seg + renderAccessPane();
+        const pane = (!isAdmin || state.hubTab === 'reports')
+            ? renderReportsPane()
+            : (state.hubTab === 'inbox' ? renderInboxPane() : renderAccessPane());
+        return `${profileHero}${seg}<div id="hubTabBody">${pane}</div>`;
     }
 
     function renderReportsPane() {
         const gsheetsUrl = `/api/tma/export/gsheets?dl_token=${encodeURIComponent(state.dlToken)}&lang=${state.lang}`;
         const staffOnly = state.teachers.filter((t) => !t.is_vacancy);
         const isAdmin = state.user?.role === 'admin';
-        const docSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
-        const tblSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>`;
-        const upSvg = `<svg class="ios-row-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
+        const docSvg = icon('fileText', 20, 'ios-row-icon', 1.9);
+        const tblSvg = icon('table', 20, 'ios-row-icon', 1.9);
+        const upSvg = icon('upload', 20, 'ios-row-icon', 1.9);
 
         return `
         <div class="ios-group-head">${esc(tr('docs_summary_title'))}</div>
@@ -657,7 +749,7 @@
 
             const tgBtn = r.username ? `
                 <a class="btn btn-ghost btn-sm" style="flex:1;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;" href="https://t.me/${esc(r.username)}" target="_blank">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>
+                    ${icon('send', 12, '', 2.1)}
                     <span>${esc(tr('comment_open_tg'))}</span>
                 </a>` : '';
 
@@ -700,8 +792,8 @@
 
     function renderAccessPane() {
         if (!state.usersList) { loadUsers(); return `<div class="empty-state">…</div>`; }
-        const plusSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
-        const copySvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+        const plusSvg = icon('plus', 18, '', 2.3);
+        const copySvg = icon('copy', 13, '', 2.1);
         const headBar = `
             <div class="section-bar">
                 <div class="section-left">
@@ -715,8 +807,8 @@
                 </button>
             </div>`;
 
-        const tgSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2L15 22l-4-9-9-4 20-7z"/></svg>`;
-        const trashSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+        const tgSvg = icon('send', 15, '', 2.1);
+        const trashSvg = icon('trash', 14, '', 2);
 
         return headBar + state.usersList.map((u) => {
             const cleanName = (u.teacher_short_name || u.full_name || '').replace(/\s*\(.*?\)\s*/g, '');
@@ -794,7 +886,7 @@
                 </div>`;
             }).join('')}` : '';
 
-        const editSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/><path d="M15 5l4 4"/></svg>`;
+        const editSvg = icon('pencil', 15, '', 2.1);
         return profileHero + `
         <div class="hero-card num">
             <div class="row-between">
@@ -976,14 +1068,16 @@
         const bar = document.getElementById('bulkActionBar');
         if (!state.bulkMode || !state.bulkScope || !state.bulkIds.size) {
             bar.classList.remove('visible', 'over-sheet');
+            delete bar.dataset.scope;
             return;
         }
         const cnt = state.bulkIds.size;
         const isSheetScope = state.bulkScope === 'teacher-streams';
+        bar.dataset.scope = state.bulkScope;
         bar.classList.toggle('over-sheet', isSheetScope);
 
-        const trashSvg = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
-        const xSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+        const trashSvg = icon('trash', 17, '', 2);
+        const xSvg = icon('x', 16, '', 2.3);
 
         let actionBtns = '';
         if (state.bulkScope === 'streams') {

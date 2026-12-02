@@ -142,7 +142,7 @@
         const LONG_PRESS_MS = 450;
         const SCROLL_CANCEL_PX = 8;
 
-        let cell = null, card = null, sx = 0, sy = 0, dx = 0, base = 0, lock = null, raf = 0, lpTimer = 0, cardW = 320, isFullSwipe = false;
+        let cell = null, card = null, delBtn = null, sx = 0, sy = 0, dx = 0, base = 0, lock = null, raf = 0, lpTimer = 0, cardW = 320, isFullSwipe = false;
 
         const clearLp = () => {
             if (lpTimer) { clearTimeout(lpTimer); lpTimer = 0; }
@@ -152,7 +152,12 @@
             document.querySelectorAll('.swipe-card.swiped, .swipe-card.swiping').forEach((c) => {
                 const uc = c.querySelector('[data-swipeable="1"]');
                 if (uc !== exceptCell) {
-                    c.classList.remove('swiped', 'swiping');
+                    c.classList.remove('swiped', 'swiping', 'full-swipe');
+                    const db = c.querySelector('.swipe-del-btn');
+                    if (db) {
+                        db.style.transition = '';
+                        db.style.width = '';
+                    }
                     if (uc) {
                         uc.classList.remove('swiped');
                         uc.style.transition = '';
@@ -177,6 +182,9 @@
             raf = 0;
             if (!cell) return;
             cell.style.transform = `translate3d(${dx}px, 0, 0)`;
+            if (delBtn) {
+                delBtn.style.width = `${Math.max(82, Math.abs(dx))}px`;
+            }
         };
 
         const cleanupCellListeners = () => {
@@ -189,6 +197,7 @@
             }
             cell = null;
             card = null;
+            delBtn = null;
             lock = null;
         };
 
@@ -218,6 +227,7 @@
                     clearLp();
                     sx = e.touches[0].clientX;
                     cell.style.transition = 'none';
+                    if (delBtn) delBtn.style.transition = 'none';
                     card.classList.add('swiping');
                 } else {
                     lock = 'y';
@@ -233,7 +243,7 @@
             if (nowFull !== isFullSwipe) {
                 isFullSwipe = nowFull;
                 card.classList.toggle('full-swipe', isFullSwipe);
-                if (isFullSwipe) tg?.HapticFeedback?.impactOccurred?.('heavy');
+                if (isFullSwipe) tg?.HapticFeedback?.impactOccurred?.('medium');
             }
             if (!raf) raf = requestAnimationFrame(renderSwipe);
         };
@@ -244,27 +254,41 @@
             if (lock === 'x') {
                 state.lastSwipeAt = Date.now();
                 if (cell && card) {
-                    cell.style.transition = '';
-                    card.classList.remove('swiping');
+                    const targetCell = cell;
+                    const targetCard = card;
+                    const targetDel = delBtn || targetCard.querySelector('.swipe-del-btn');
+                    targetCell.style.transition = '';
+                    if (targetDel) targetDel.style.transition = '';
+                    targetCard.classList.remove('swiping');
                     if (isFullSwipe) {
-                        const delBtn = card.querySelector('.swipe-del-btn');
-                        const targetCard = card;
-                        targetCard.style.maxHeight = `${targetCard.offsetHeight}px`;
-                        cell.style.transform = `translate3d(-${cardW}px, 0, 0)`;
-                        requestAnimationFrame(() => targetCard.classList.add('collapsing'));
+                        targetCard.dataset.swipeRemoving = '1';
+                        targetCard.classList.add('swiped', 'full-swipe');
+                        targetCell.style.transition = 'transform 0.20s cubic-bezier(0.32, 0.72, 0, 1)';
+                        targetCell.style.transform = 'translate3d(-100%, 0, 0)';
+                        if (targetDel) {
+                            targetDel.style.transition = 'width 0.18s cubic-bezier(0.32, 0.72, 0, 1)';
+                            targetDel.style.width = '100%';
+                        }
+                        const h = targetCard.offsetHeight;
+                        targetCard.style.height = `${h}px`;
+                        void targetCard.offsetHeight;
+                        setTimeout(() => targetCard.classList.add('collapsing'), 90);
+                        isFullSwipe = false;
                         cleanupCellListeners();
-                        setTimeout(() => { if (delBtn) delBtn.click(); }, 180);
+                        setTimeout(() => { if (targetDel) targetDel.click(); }, 230);
                         return;
                     }
-                    card.classList.remove('full-swipe');
+                    targetCard.classList.remove('full-swipe');
                     if (dx < -34) {
-                        cell.classList.add('swiped');
-                        card.classList.add('swiped');
-                        cell.style.transform = 'translate3d(-82px, 0, 0)';
+                        targetCell.classList.add('swiped');
+                        targetCard.classList.add('swiped');
+                        targetCell.style.transform = 'translate3d(-82px, 0, 0)';
+                        if (targetDel) targetDel.style.width = '82px';
                     } else {
-                        cell.classList.remove('swiped');
-                        card.classList.remove('swiped');
-                        cell.style.transform = '';
+                        targetCell.classList.remove('swiped');
+                        targetCard.classList.remove('swiped');
+                        targetCell.style.transform = '';
+                        if (targetDel) targetDel.style.width = '';
                     }
                 }
             }
@@ -280,6 +304,7 @@
 
             cell = target;
             card = target.closest('.swipe-card');
+            delBtn = card ? card.querySelector('.swipe-del-btn') : null;
             cardW = card ? (card.offsetWidth || 320) : 320;
             isFullSwipe = false;
             sx = e.touches[0].clientX;
