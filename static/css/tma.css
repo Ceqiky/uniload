@@ -1305,17 +1305,19 @@ html.kb-open .app-scroll {
     top: 0;
     right: 0;
     bottom: 0;
-    width: 82px;
+    width: 96px;
     border: none;
     background: var(--err);
     color: #fff;
     font-size: var(--fs-xs);
     font-weight: 600;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 5px;
+    padding: 0 12px;
+    white-space: nowrap;
     cursor: pointer;
     z-index: 1;
     opacity: 0;
@@ -1324,18 +1326,13 @@ html.kb-open .app-scroll {
     will-change: width;
 }
 .swipe-del-btn svg {
+    flex-shrink: 0;
     transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .swipe-card.swiping .swipe-del-btn,
 .swipe-card.swiped .swipe-del-btn {
     opacity: 1;
     pointer-events: auto;
-}
-.swipe-card.full-swipe .swipe-del-btn {
-    flex-direction: row;
-    justify-content: flex-start;
-    padding-left: 20px;
-    gap: 8px;
 }
 .swipe-card.full-swipe .swipe-del-btn svg {
     transform: scale(1.22);

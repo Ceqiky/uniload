@@ -514,17 +514,19 @@
             const t = ctx.teacher;
             const canEdit = state.perms.has('assign');
             const inPopupBulk = canEdit && state.bulkMode && state.bulkScope === 'teacher-streams';
+            const backSvg = icon('chevronLeft', 18, '', 2.4);
             const editSvg = icon('pencil', 15, '', 2.1);
             const unassignSvg = icon('x', 14, '', 2.2);
             const checkSvg = icon('check', 13, '', 2.6);
             const html = `
-                <div class="row-start">
-                    <div>
-                        <div class="t-lg">${esc(t.full_name)}</div>
-                        <div class="t-sm muted" style="margin:2px 0 10px;">${esc(t.position)} · ${esc(t.degree)} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                <div class="row-start" style="margin-bottom:3px;align-items:center;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
+                        <div class="t-lg" style="min-width:0;">${esc(t.full_name)}</div>
                     </div>
                     ${canEdit ? `<button type="button" class="sec-icon-btn profile-edit-btn" data-action="edit-teacher" data-id="${t.id}" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>` : ''}
                 </div>
+                <div class="t-sm muted" style="margin:2px 0 10px;">${esc(t.position)} · ${esc(t.degree)} · ${t.rate} ${esc(tr('rate_short'))}</div>
                 ${canEdit && t.is_vacancy && !t.is_pool ? `
                     <button class="btn btn-ok btn-block" style="margin-bottom:10px;" data-action="hire-vacancy" data-id="${t.id}">
                         ${esc(tr('hire_on_vac_btn'))}
