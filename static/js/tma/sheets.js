@@ -4,7 +4,7 @@
     window.TMA = window.TMA || {};
 
     window.TMA.initSheets = function initSheets(T) {
-        const { tg, state, tr, roleName, esc, fmt, api, icon, attachAutoAnimate, patchAnimatedList } = T;
+        const { tg, state, tr, roleName, esc, fmt, api, icon, attachAutoAnimate, patchAnimatedList, positionSegThumb, syncSegThumbs } = T;
         const exitBulkMode = (...a) => T.exitBulkMode(...a);
 
     function showIosConfirm(message, confirmLabel) {
@@ -130,7 +130,10 @@
         state.sheetOpen = true;
         if (sheetBody) sheetBody.scrollTop = 0;
         _doRenderSheet(ctx);
-        if (sheetBody) sheetBody.scrollTop = 0;
+        if (sheetBody) {
+            sheetBody.querySelectorAll('.segmented:not(.has-thumb)').forEach((s) => positionSegThumb(s, true));
+            sheetBody.scrollTop = 0;
+        }
         if (pushed) {
             playSheetTransition('push');
         } else if (wasOpen && opts.replace && prevType === 'loading' && ctx.type !== 'loading') {
@@ -156,7 +159,10 @@
             backdropEl.style.transition = '';
             backdropEl.style.opacity = '';
             _doRenderSheet(prev.ctx);
-            if (sheetBody) sheetBody.scrollTop = prev.scrollTop || 0;
+            if (sheetBody) {
+                sheetBody.querySelectorAll('.segmented:not(.has-thumb)').forEach((s) => positionSegThumb(s, true));
+                sheetBody.scrollTop = prev.scrollTop || 0;
+            }
             playSheetTransition('pop');
             backdropEl.classList.add('open');
             sheetEl.classList.add('open');
@@ -360,17 +366,20 @@
             const backSvg = icon('chevronLeft', 18, '', 2.4);
             const editSvg = icon('pencil', 15, '', 2.1);
             const headHtml = `
-                <div class="row-start" style="margin-bottom:3px;align-items:center;gap:8px;">
-                    <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
-                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
-                        <div class="t-lg" style="min-width:0;">${esc(s.discipline)}</div>
+                <div id="streamSheetHead">
+                    <div class="row-start" style="margin-bottom:3px;align-items:center;gap:8px;">
+                        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                            <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
+                            <div class="t-lg" style="min-width:0;">${esc(s.discipline)}</div>
+                        </div>
+                        <button type="button" class="sec-icon-btn profile-edit-btn" data-action="edit-current-stream" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>
                     </div>
-                    <button type="button" class="sec-icon-btn profile-edit-btn" data-action="edit-current-stream" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>
-                </div>
-                <div class="t-sm muted num" style="margin-bottom:12px;">
-                    ${esc(s.groups)} · <strong>${fmt(s.credits)} ${esc(tr('cr'))} (${s.hours} ${esc(tr('hr'))})</strong> · ${s.semester} ${esc(tr('sem'))}
+                    <div class="t-sm muted num" style="margin-bottom:12px;">
+                        ${esc(s.groups)} · <strong>${fmt(s.credits)} ${esc(tr('cr'))} (${s.hours} ${esc(tr('hr'))})</strong> · ${s.semester} ${esc(tr('sem'))}
+                    </div>
                 </div>`;
 
+            let modeBodyHtml = '';
             if (ctx.mode === 'split') {
                 const used = ctx.rows.reduce((a, r) => a + Number(r.credits || 0), 0);
                 const over = used > s.credits + 0.01;
@@ -379,11 +388,7 @@
                 const availStaff = state.teachers.filter((t) => !t.is_vacancy && !takenIds.has(t.id));
                 const availVac = state.teachers.filter((t) => t.is_vacancy && !takenIds.has(t.id));
 
-                sheetBody.innerHTML = headHtml + `
-                    <div class="segmented">
-                        <button data-action="sheet-mode" data-mode="quick">${esc(tr('mode_quick'))}</button>
-                        <button class="active" data-action="sheet-mode" data-mode="split">${esc(tr('mode_split'))}</button>
-                    </div>
+                modeBodyHtml = `
                     <div class="row-between t-sm fw-6 num">
                         <span>${esc(tr('split_bar'))}</span>
                         <span class="${over ? 'c-err' : 'c-ok'}">${fmt(used)} ${esc(tr('split_of'))} ${fmt(s.credits)} ${esc(tr('cr'))}</span>
@@ -428,57 +433,80 @@
                     <button class="btn btn-primary btn-block" ${over ? 'disabled style="opacity:0.45;"' : ''} data-action="split-save">
                         ${esc(tr('split_save'))}
                     </button>`;
+            } else {
+                const assignedIds = new Set(s.allocations.map((a) => a.teacher_id));
+                const replaceTarget = s.allocations.find((a) => a.teacher_id === ctx.replaceTid);
+                const actionLabel = replaceTarget ? tr('replace_btn') : (s.allocations.length ? tr('add_to_stream') : tr('assign_1tap'));
+
+                const allocBar = s.allocations.length ? `
+                    <div id="sheetAllocBar" class="card" style="background:var(--bg);padding:10px 12px;margin-bottom:12px;">
+                        <div class="row-between" style="margin-bottom:6px;">
+                            <span class="t-xs fw-7 muted" style="text-transform:uppercase;">${esc(tr('current_alloc'))} (${s.allocations.length})</span>
+                            <button class="link-btn c-err t-xs" data-action="clear-stream">${esc(tr('clear_all'))}</button>
+                        </div>
+                        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                            ${s.allocations.map((a) => `
+                                <span class="teacher-chip ${ctx.replaceTid === a.teacher_id ? 'vacancy' : ''}" data-action="pick-replace-target" data-tid="${a.teacher_id}" style="cursor:pointer;">
+                                    ${esc(a.short_name)} · ${fmt(a.credits)} ${esc(tr('cr'))}
+                                    <strong data-action="remove-one-share" data-tid="${a.teacher_id}" class="c-err chip-del-hit">✕</strong>
+                                </span>`).join('')}
+                        </div>
+                        ${replaceTarget ? `<div class="t-xs muted" style="margin-top:6px;">${esc(tr('replace_who'))} <strong>${esc(replaceTarget.short_name)}</strong></div>` : ''}
+                    </div>` : '';
+
+                const topHtml = (ctx.top || []).filter((c) => !c.is_vacancy).map((c) => {
+                    const cls = c.score >= 75 ? '' : (c.score >= 50 ? 'mid' : 'low');
+                    const inStream = assignedIds.has(c.teacher_id);
+                    return `
+                    <div class="cand-row">
+                        <div class="score-ring ${cls} num">${c.score}%</div>
+                        <div style="flex:1;min-width:0;">
+                            <div class="t-md">${esc(c.short_name)}</div>
+                            <div class="t-xs muted num">${c.reasons.map(reasonText).filter(Boolean).join(' · ')}</div>
+                        </div>
+                        ${inStream
+                            ? `<button class="btn btn-ok btn-sm" data-action="remove-one-share" data-tid="${c.teacher_id}">${esc(tr('in_stream'))}</button>`
+                            : `<button class="btn btn-primary btn-sm" data-action="quick-assign" data-tid="${c.teacher_id}">${esc(actionLabel)}</button>`}
+                    </div>`;
+                }).join('');
+
+                modeBodyHtml = `
+                    ${allocBar}
+                    ${topHtml ? `<div class="t-xs fw-7 muted" style="margin-bottom:7px;">${esc(tr('top3_title'))}</div>${topHtml}` : ''}
+                    <div class="t-xs fw-7 muted" style="margin:12px 0 7px;">${esc(tr('all_teachers'))}</div>
+                    <input class="field-input" style="margin-bottom:8px;" placeholder="${esc(tr('search_teachers'))}" value="${esc(ctx.q || '')}" data-action="sheet-search">
+                    <div id="sheetAllTeachersList">
+                        ${renderSheetCandidatesHtml(ctx)}
+                    </div>`;
+            }
+
+            const activeMode = ctx.mode === 'split' ? 'split' : 'quick';
+            const existingSeg = sheetBody.querySelector(`[data-seg-key="stream-mode"][data-stream-id="${s.id}"]`);
+            const existingBody = sheetBody.querySelector('#streamModeBody');
+            if (existingSeg && existingBody) {
+                const curHead = sheetBody.querySelector('#streamSheetHead');
+                if (curHead) {
+                    const tpl = document.createElement('template');
+                    tpl.innerHTML = headHtml;
+                    const nextHead = tpl.content.firstElementChild;
+                    if (nextHead && curHead.innerHTML !== nextHead.innerHTML) curHead.innerHTML = nextHead.innerHTML;
+                }
+                existingSeg.querySelectorAll('button[data-mode]').forEach((b) => {
+                    b.classList.toggle('active', b.dataset.mode === activeMode);
+                });
+                existingBody.innerHTML = modeBodyHtml;
+                positionSegThumb(existingSeg, false);
                 return;
             }
 
-            const assignedIds = new Set(s.allocations.map((a) => a.teacher_id));
-            const replaceTarget = s.allocations.find((a) => a.teacher_id === ctx.replaceTid);
-            const actionLabel = replaceTarget ? tr('replace_btn') : (s.allocations.length ? tr('add_to_stream') : tr('assign_1tap'));
-
-            const allocBar = s.allocations.length ? `
-                <div id="sheetAllocBar" class="card" style="background:var(--bg);padding:10px 12px;margin-bottom:12px;">
-                    <div class="row-between" style="margin-bottom:6px;">
-                        <span class="t-xs fw-7 muted" style="text-transform:uppercase;">${esc(tr('current_alloc'))} (${s.allocations.length})</span>
-                        <button class="link-btn c-err t-xs" data-action="clear-stream">${esc(tr('clear_all'))}</button>
-                    </div>
-                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
-                        ${s.allocations.map((a) => `
-                            <span class="teacher-chip ${ctx.replaceTid === a.teacher_id ? 'vacancy' : ''}" data-action="pick-replace-target" data-tid="${a.teacher_id}" style="cursor:pointer;">
-                                ${esc(a.short_name)} · ${fmt(a.credits)} ${esc(tr('cr'))}
-                                <strong data-action="remove-one-share" data-tid="${a.teacher_id}" class="c-err chip-del-hit">✕</strong>
-                            </span>`).join('')}
-                    </div>
-                    ${replaceTarget ? `<div class="t-xs muted" style="margin-top:6px;">${esc(tr('replace_who'))} <strong>${esc(replaceTarget.short_name)}</strong></div>` : ''}
-                </div>` : '';
-
-            const topHtml = (ctx.top || []).filter((c) => !c.is_vacancy).map((c) => {
-                const cls = c.score >= 75 ? '' : (c.score >= 50 ? 'mid' : 'low');
-                const inStream = assignedIds.has(c.teacher_id);
-                return `
-                <div class="cand-row">
-                    <div class="score-ring ${cls} num">${c.score}%</div>
-                    <div style="flex:1;min-width:0;">
-                        <div class="t-md">${esc(c.short_name)}</div>
-                        <div class="t-xs muted num">${c.reasons.map(reasonText).filter(Boolean).join(' · ')}</div>
-                    </div>
-                    ${inStream
-                        ? `<button class="btn btn-ok btn-sm" data-action="remove-one-share" data-tid="${c.teacher_id}">${esc(tr('in_stream'))}</button>`
-                        : `<button class="btn btn-primary btn-sm" data-action="quick-assign" data-tid="${c.teacher_id}">${esc(actionLabel)}</button>`}
-                </div>`;
-            }).join('');
-
             sheetBody.innerHTML = headHtml + `
-                <div class="segmented">
-                    <button class="active" data-action="sheet-mode" data-mode="quick">${esc(tr('mode_quick'))}</button>
-                    <button data-action="sheet-mode" data-mode="split">${esc(tr('mode_split'))}</button>
+                <div class="segmented has-thumb" data-seg-key="stream-mode" data-stream-id="${s.id}">
+                    <span class="seg-thumb" aria-hidden="true"></span>
+                    <button class="${activeMode === 'quick' ? 'active' : ''}" data-action="sheet-mode" data-mode="quick">${esc(tr('mode_quick'))}</button>
+                    <button class="${activeMode === 'split' ? 'active' : ''}" data-action="sheet-mode" data-mode="split">${esc(tr('mode_split'))}</button>
                 </div>
-                ${allocBar}
-                ${topHtml ? `<div class="t-xs fw-7 muted" style="margin-bottom:7px;">${esc(tr('top3_title'))}</div>${topHtml}` : ''}
-                <div class="t-xs fw-7 muted" style="margin:12px 0 7px;">${esc(tr('all_teachers'))}</div>
-                <input class="field-input" style="margin-bottom:8px;" placeholder="${esc(tr('search_teachers'))}" value="${esc(ctx.q || '')}" data-action="sheet-search">
-                <div id="sheetAllTeachersList">
-                    ${renderSheetCandidatesHtml(ctx)}
-                </div>`;
+                <div id="streamModeBody">${modeBodyHtml}</div>`;
+            positionSegThumb(sheetBody.querySelector('[data-seg-key="stream-mode"]'), true);
             return;
         }
 
@@ -936,6 +964,7 @@
         _doRenderSheet(ctx);
 
         if (sheetBody) {
+            sheetBody.querySelectorAll('.segmented:not(.has-thumb)').forEach((s) => positionSegThumb(s, true));
             if (prevScroll > 5) {
                 const allocAfter = sheetBody.querySelector('#sheetAllocBar');
                 const hAfter = allocAfter ? allocAfter.offsetHeight : 0;

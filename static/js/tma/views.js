@@ -4,7 +4,7 @@
     window.TMA = window.TMA || {};
 
     window.TMA.initViews = function initViews(T) {
-        const { tg, state, tr, roleName, esc, fmt, icon, attachAutoAnimate, patchAnimatedList } = T;
+        const { tg, state, tr, roleName, esc, fmt, icon, attachAutoAnimate, patchAnimatedList, positionSegThumb, syncSegThumbs } = T;
         const loadInbox = (...a) => T.loadInbox(...a);
         const loadUsers = (...a) => T.loadUsers(...a);
         const reasonText = (...a) => T.reasonText(...a);
@@ -118,26 +118,19 @@
         if (input.value !== state.search) input.value = state.search;
         document.getElementById('searchClear').style.display = state.search ? 'block' : 'none';
 
-        // One compact segmented row per tab — no horizontally scrolling chip strips
-        // (they drifted diagonally under the finger and ate vertical space).
+        // One compact segmented row per tab — persistent DOM so .seg-thumb glides smoothly.
         const chipsEl = document.getElementById('filterChips');
         const filterBtn = document.getElementById('filterBtn');
-        const seg = (defs, cur, action) => `
-            <div class="segmented filter-seg">
-                ${defs.map(([k, lbl, cnt]) => `
-                    <button type="button" class="${cur === k ? 'active' : ''}" data-action="${action}" data-val="${k}">
-                        <span>${esc(lbl)}</span><span class="seg-count num">${cnt}</span>
-                    </button>`).join('')}
-            </div>`;
-
+        let defs, cur, action;
         if (state.tab === 'streams') {
             const free = state.streams.filter((s) => s.status !== 'full').length;
-            chipsEl.className = 'filter-row';
-            chipsEl.innerHTML = seg([
+            defs = [
                 ['all', tr('f_all'), state.streams.length],
                 ['free', tr('f_free'), free],
                 ['assigned', tr('f_assigned'), state.streams.length - free],
-            ], state.streamStatus, 'stream-status');
+            ];
+            cur = state.streamStatus;
+            action = 'stream-status';
             if (filterBtn) {
                 filterBtn.style.display = '';
                 document.getElementById('filterDot').style.display = (state.streamSem || state.streamSplit) ? 'block' : 'none';
@@ -145,13 +138,40 @@
         } else {
             if (filterBtn) filterBtn.style.display = 'none';
             const staff = state.teachers.filter((t) => !t.is_vacancy);
-            chipsEl.className = 'filter-row';
-            chipsEl.innerHTML = seg([
+            defs = [
                 ['all', tr('tf_all'), state.teachers.length],
                 ['staff', tr('tf_staff'), staff.length],
                 ['vacancy', tr('tf_vac'), state.teachers.length - staff.length],
                 ['imbalance', tr('tf_imb_short'), staff.filter((t) => t.status === 'overload' || t.status === 'underload').length],
-            ], state.teacherFilter, 'teacher-filter');
+            ];
+            cur = state.teacherFilter;
+            action = 'teacher-filter';
+        }
+
+        const segKey = `${state.tab}:${state.lang}`;
+        chipsEl.className = 'filter-row';
+        const existingSeg = chipsEl.dataset.segKey === segKey ? chipsEl.querySelector('.segmented.filter-seg') : null;
+        if (existingSeg) {
+            defs.forEach(([k, , cnt]) => {
+                const btn = existingSeg.querySelector(`button[data-val="${k}"]`);
+                if (!btn) return;
+                btn.classList.toggle('active', cur === k);
+                const cEl = btn.querySelector('.seg-count');
+                if (cEl) cEl.textContent = String(cnt);
+            });
+            positionSegThumb(existingSeg, false);
+        } else {
+            chipsEl.dataset.segKey = segKey;
+            chipsEl.innerHTML = `
+                <div class="segmented filter-seg has-thumb">
+                    <span class="seg-thumb" aria-hidden="true"></span>
+                    ${defs.map(([k, lbl, cnt]) => `
+                        <button type="button" class="${cur === k ? 'active' : ''}" data-action="${action}" data-val="${k}">
+                            <span>${esc(lbl)}</span><span class="seg-count num">${cnt}</span>
+                        </button>`).join('')}
+                </div>`;
+            const newSeg = chipsEl.querySelector('.segmented.filter-seg');
+            positionSegThumb(newSeg, true);
         }
     }
 
@@ -218,6 +238,38 @@
         attachAutoAnimate(el);
     }
 
+    function applySegmentedTabHtml(el, html, segKey, bodyId) {
+        const curSeg = el.querySelector(`[data-seg-key="${segKey}"]`);
+        const curBody = el.querySelector(`#${bodyId}`);
+        if (curSeg && curBody) {
+            const tpl = document.createElement('template');
+            tpl.innerHTML = html;
+            const nextSeg = tpl.content.querySelector(`[data-seg-key="${segKey}"]`);
+            const nextBody = tpl.content.querySelector(`#${bodyId}`);
+            if (nextSeg && nextBody) {
+                const curDash = el.querySelector('.dash-card, .profile-hero');
+                const nextDash = tpl.content.querySelector('.dash-card, .profile-hero');
+                if (curDash && nextDash && curDash.outerHTML !== nextDash.outerHTML) {
+                    curDash.replaceWith(nextDash);
+                }
+                const curBtns = curSeg.querySelectorAll('button');
+                const nextBtns = nextSeg.querySelectorAll('button');
+                if (curBtns.length === nextBtns.length) {
+                    curBtns.forEach((b, i) => {
+                        b.classList.toggle('active', nextBtns[i].classList.contains('active'));
+                        if (b.innerHTML !== nextBtns[i].innerHTML) b.innerHTML = nextBtns[i].innerHTML;
+                    });
+                    curBody.innerHTML = nextBody.innerHTML;
+                    positionSegThumb(curSeg, false);
+                    return true;
+                }
+            }
+        }
+        el.innerHTML = html;
+        syncSegThumbs(el, true);
+        return false;
+    }
+
     function renderMain() {
         const scroller = document.getElementById('appScroll');
         const prevScroll = scroller ? scroller.scrollTop : 0;
@@ -231,19 +283,20 @@
             </div>`;
             return;
         }
-        if (state.authStatus === 'unlinked') { el.innerHTML = renderUnlinkedScreen(); return; }
+        if (state.authStatus === 'unlinked') { el.innerHTML = renderUnlinkedScreen(); syncSegThumbs(el, true); return; }
         if (state.authStatus !== 'ok') { el.innerHTML = renderDevLoginScreen(); return; }
+        let patchedInPlace = false;
         if (!state.perms.has('view_all')) { el.innerHTML = renderTeacherHomeScreen(); }
         else if (state.tab === 'streams') applyListHtml(el, renderStreamsView(), 'data-sid');
         else if (state.tab === 'teachers') applyListHtml(el, renderTeachersView(), 'data-tid');
-        else if (state.tab === 'balance') el.innerHTML = renderBalanceView();
-        else el.innerHTML = renderHubView();
+        else if (state.tab === 'balance') patchedInPlace = applySegmentedTabHtml(el, renderBalanceView(), 'balance', 'balanceTabBody');
+        else patchedInPlace = applySegmentedTabHtml(el, renderHubView(), 'hub', 'hubTabBody');
         if (scroller && prevScroll > 0) scroller.scrollTop = prevScroll;
 
         const key = viewKey();
         if (key !== lastViewKey) {
             lastViewKey = key;
-            playEntrance(el);
+            if (!patchedInPlace) playEntrance(el);
         } else {
             el.classList.remove('animate');
         }
@@ -532,7 +585,8 @@
     function renderBalanceView() {
         const imbalanceCnt = state.teachers.filter((t) => !t.is_vacancy && (t.status === 'overload' || t.status === 'underload')).length;
         const seg = `
-        <div class="segmented">
+        <div class="segmented has-thumb" data-seg-key="balance">
+            <span class="seg-thumb" aria-hidden="true"></span>
             <button class="${state.balTab === 'recs' ? 'active' : ''}" data-action="bal-tab" data-val="recs">
                 ${esc(tr('bal_tab_recs'))}${state.suggestions.length ? ` (${state.suggestions.length})` : ''}
             </button>
@@ -541,66 +595,69 @@
             </button>
         </div>`;
         const kpi = renderBalanceDashboard() + seg;
-        if (state.balTab === 'attn') return kpi + renderBalanceAttention();
+        let body = '';
+        if (state.balTab === 'attn') {
+            body = renderBalanceAttention();
+        } else if (!state.suggestions.length) {
+            body = `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
+        } else {
+            const headerStrip = `
+            <div class="section-bar">
+                <span class="num">${esc(tr('bal_recs_count'))}: ${state.suggestions.length}</span>
+                <button class="link-btn" data-action="apply-all-plan">${esc(tr('bal_apply_all_short'))}</button>
+            </div>`;
 
-        if (!state.suggestions.length) {
-            return kpi + `<div class="empty-state">${esc(tr('bal_empty'))}</div>`;
+            const cards = state.suggestions.map((sg, idx) => {
+                const s = sg.stream;
+                const c = sg.candidate;
+                const ft = sg.from_teacher;
+                const fromHtml = ft
+                    ? `<span class="${ft.status === 'overload' ? 'c-warn' : 'muted'}">${esc(ft.short_name)} (${ft.percent}%)</span> → `
+                    : `<span class="c-warn">${esc(tr('unassigned'))}</span> → `;
+                const why = (c.reasons || []).map(reasonText).filter(Boolean).join(' · ');
+                const candBefore = `${fmt(c.year)} ${esc(tr('cr'))} (${c.percent ?? Math.round((c.year / (c.target || 1)) * 100)}%)`;
+                const candAfter = `${fmt(c.after_year ?? (c.year + sg.credits))} ${esc(tr('cr'))} (${c.after_percent ?? Math.round(((c.year + sg.credits) / (c.target || 1)) * 100)}%)`;
+                const donorRow = ft ? `
+                    <div class="bal-effect-row num">
+                        <span class="muted">${esc(ft.short_name)}</span>
+                        <span>${fmt(ft.year)} (${ft.percent}%) → <strong class="c-ok">${fmt(ft.after_year ?? (ft.year - sg.credits))} (${ft.after_percent ?? Math.round(((ft.year - sg.credits) / (ft.target || 1)) * 100)}%)</strong></span>
+                    </div>` : '';
+                return `
+                <article class="card">
+                    <div class="stream-head">
+                        <div class="stream-title">${esc(s.discipline)}</div>
+                        <span class="t-xs muted num">${c.score}%</span>
+                    </div>
+                    <div class="stream-groups">${esc(s.groups)} · ${fmt(sg.credits)} ${esc(tr('cr'))} · ${s.semester} ${esc(tr('sem'))}</div>
+                    <div class="t-sm" style="margin:8px 0 4px;">
+                        ${fromHtml}<strong>${esc(c.short_name)}</strong>
+                        <span class="muted t-xs num">(+${fmt(c.free)})</span>
+                    </div>
+                    <div class="bal-effect">
+                        ${donorRow}
+                        <div class="bal-effect-row num">
+                            <span class="muted">${esc(c.short_name)}</span>
+                            <span>${candBefore} → <strong class="c-accent">${candAfter}</strong></span>
+                        </div>
+                    </div>
+                    ${why ? `<div class="why-line t-xs">${esc(why)}</div>` : ''}
+                    <button class="btn btn-soft btn-block" data-action="apply-one-sug" data-idx="${idx}">
+                        ${esc(tr('bal_transfer_short'))} ${fmt(sg.credits)} ${esc(tr('cr'))} → ${esc(c.short_name)}
+                    </button>
+                </article>`;
+            }).join('');
+            body = headerStrip + cards;
         }
 
-        const headerStrip = `
-        <div class="section-bar">
-            <span class="num">${esc(tr('bal_recs_count'))}: ${state.suggestions.length}</span>
-            <button class="link-btn" data-action="apply-all-plan">${esc(tr('bal_apply_all_short'))}</button>
-        </div>`;
-
-        const cards = state.suggestions.map((sg, idx) => {
-            const s = sg.stream;
-            const c = sg.candidate;
-            const ft = sg.from_teacher;
-            const fromHtml = ft
-                ? `<span class="${ft.status === 'overload' ? 'c-warn' : 'muted'}">${esc(ft.short_name)} (${ft.percent}%)</span> → `
-                : `<span class="c-warn">${esc(tr('unassigned'))}</span> → `;
-            const why = (c.reasons || []).map(reasonText).filter(Boolean).join(' · ');
-            const candBefore = `${fmt(c.year)} ${esc(tr('cr'))} (${c.percent ?? Math.round((c.year / (c.target || 1)) * 100)}%)`;
-            const candAfter = `${fmt(c.after_year ?? (c.year + sg.credits))} ${esc(tr('cr'))} (${c.after_percent ?? Math.round(((c.year + sg.credits) / (c.target || 1)) * 100)}%)`;
-            const donorRow = ft ? `
-                <div class="bal-effect-row num">
-                    <span class="muted">${esc(ft.short_name)}</span>
-                    <span>${fmt(ft.year)} (${ft.percent}%) → <strong class="c-ok">${fmt(ft.after_year ?? (ft.year - sg.credits))} (${ft.after_percent ?? Math.round(((ft.year - sg.credits) / (ft.target || 1)) * 100)}%)</strong></span>
-                </div>` : '';
-            return `
-            <article class="card">
-                <div class="stream-head">
-                    <div class="stream-title">${esc(s.discipline)}</div>
-                    <span class="t-xs muted num">${c.score}%</span>
-                </div>
-                <div class="stream-groups">${esc(s.groups)} · ${fmt(sg.credits)} ${esc(tr('cr'))} · ${s.semester} ${esc(tr('sem'))}</div>
-                <div class="t-sm" style="margin:8px 0 4px;">
-                    ${fromHtml}<strong>${esc(c.short_name)}</strong>
-                    <span class="muted t-xs num">(+${fmt(c.free)})</span>
-                </div>
-                <div class="bal-effect">
-                    ${donorRow}
-                    <div class="bal-effect-row num">
-                        <span class="muted">${esc(c.short_name)}</span>
-                        <span>${candBefore} → <strong class="c-accent">${candAfter}</strong></span>
-                    </div>
-                </div>
-                ${why ? `<div class="why-line t-xs">${esc(why)}</div>` : ''}
-                <button class="btn btn-soft btn-block" data-action="apply-one-sug" data-idx="${idx}">
-                    ${esc(tr('bal_transfer_short'))} ${fmt(sg.credits)} ${esc(tr('cr'))} → ${esc(c.short_name)}
-                </button>
-            </article>`;
-        }).join('');
-
-        return kpi + headerStrip + cards;
+        return `${kpi}<div id="balanceTabBody">${body}</div>`;
     }
 
     function renderHubView() {
         const isAdmin = state.user.role === 'admin';
         const profileHero = renderProfileHero();
         const seg = isAdmin ? `
-            <div class="segmented">
+            <div class="segmented has-thumb" data-seg-key="hub">
+                <span class="seg-thumb" aria-hidden="true"></span>
                 <button class="${state.hubTab === 'inbox' ? 'active' : ''}" data-action="hub-tab" data-val="inbox">
                     ${esc(tr('hub_inbox'))}${state.inboxPending ? ` (${state.inboxPending})` : ''}
                 </button>
@@ -608,9 +665,10 @@
                 <button class="${state.hubTab === 'access' ? 'active' : ''}" data-action="hub-tab" data-val="access">${esc(tr('hub_access'))}</button>
             </div>` : '';
 
-        if (!isAdmin || state.hubTab === 'reports') return profileHero + seg + renderReportsPane();
-        if (state.hubTab === 'inbox') return profileHero + seg + renderInboxPane();
-        return profileHero + seg + renderAccessPane();
+        const pane = (!isAdmin || state.hubTab === 'reports')
+            ? renderReportsPane()
+            : (state.hubTab === 'inbox' ? renderInboxPane() : renderAccessPane());
+        return `${profileHero}${seg}<div id="hubTabBody">${pane}</div>`;
     }
 
     function renderReportsPane() {

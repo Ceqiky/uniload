@@ -214,12 +214,54 @@
             if (_autoAnimatedEls.has(el)) return;
             _autoAnimatedEls.add(el);
             try {
-                window.autoAnimate(el, { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+                window.autoAnimate(el, { duration: 220, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
             } catch (_) {}
         });
     }
     window.addEventListener('tma:autoanimate-ready', () => {
         attachAutoAnimate(document);
+    });
+
+    function positionSegThumb(seg, instant = false) {
+        if (!seg) return;
+        const active = seg.querySelector('button.active');
+        if (!active) return;
+        let thumb = seg.querySelector(':scope > .seg-thumb');
+        let created = false;
+        if (!thumb) {
+            thumb = document.createElement('span');
+            thumb.className = 'seg-thumb';
+            thumb.setAttribute('aria-hidden', 'true');
+            seg.insertBefore(thumb, seg.firstChild);
+            seg.classList.add('has-thumb');
+            created = true;
+        }
+        const apply = (noAnim) => {
+            const w = active.offsetWidth;
+            const x = active.offsetLeft;
+            if (!w) return false;
+            if (noAnim) thumb.style.transition = 'none';
+            thumb.style.width = `${w}px`;
+            thumb.style.transform = `translate3d(${x}px, 0, 0)`;
+            if (noAnim) {
+                void thumb.offsetHeight;
+                thumb.style.transition = '';
+            }
+            return true;
+        };
+        const noAnim = instant || created;
+        if (!apply(noAnim)) {
+            requestAnimationFrame(() => apply(noAnim));
+        }
+    }
+
+    function syncSegThumbs(root = document, instant = false) {
+        if (!root) return;
+        root.querySelectorAll('.segmented').forEach((seg) => positionSegThumb(seg, instant));
+    }
+
+    window.addEventListener('resize', () => {
+        requestAnimationFrame(() => syncSegThumbs(document, true));
     });
 
     function patchAnimatedList(curList, nextList, keyAttr) {
@@ -245,6 +287,7 @@
             const existing = curMap.get(k);
             const refNode = curList.children[idx] || null;
             if (existing) {
+                if (existing.dataset.swipeRemoving === '1') return;
                 if (existing.className !== incoming.className) existing.className = incoming.className;
                 if (existing.innerHTML !== incoming.innerHTML) existing.innerHTML = incoming.innerHTML;
                 if (existing !== refNode) curList.insertBefore(existing, refNode);
@@ -412,6 +455,8 @@
         exitBulkMode,
         attachAutoAnimate,
         patchAnimatedList,
+        positionSegThumb,
+        syncSegThumbs,
         showToast,
         loadInbox,
         loadUsers,
@@ -779,9 +824,11 @@
                 haptic.select();
                 const mode = actEl.dataset.mode;
                 state.importReplace = (mode === 'replace');
+                const seg = actEl.closest('.segmented');
                 document.querySelectorAll('.import-mode-seg button').forEach((b) => {
                     b.classList.toggle('active', b.dataset.mode === mode);
                 });
+                if (seg) positionSegThumb(seg, false);
                 const hintEl = document.getElementById('importModeHint');
                 if (hintEl) {
                     hintEl.textContent = tr(state.importReplace ? 'import_mode_replace_desc' : 'import_mode_append_desc');

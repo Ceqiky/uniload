@@ -517,6 +517,7 @@ html.kb-open .app-scroll {
 
 /* Segmented Controls & Zero-Select Choice Pickers */
 .segmented {
+    position: relative;
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
@@ -525,10 +526,26 @@ html.kb-open .app-scroll {
     border-radius: 12px;
     margin-bottom: 14px;
 }
+.seg-thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    border-radius: 9px;
+    background: var(--seg-active-bg);
+    box-shadow: var(--seg-active-shadow);
+    transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+                width 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+    will-change: transform, width;
+    pointer-events: none;
+    z-index: 0;
+}
 .segmented.compact {
     margin-bottom: 0;
 }
 .segmented button {
+    position: relative;
+    z-index: 1;
     border: none;
     background: transparent;
     padding: 8px 10px;
@@ -540,7 +557,7 @@ html.kb-open .app-scroll {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transition: all 0.16s ease;
+    transition: color 0.2s ease, transform 0.34s var(--spring-out);
 }
 .segmented.compact button {
     padding: 6px 5px;
@@ -551,6 +568,11 @@ html.kb-open .app-scroll {
     color: var(--seg-active-fg);
     font-weight: 600;
     box-shadow: var(--seg-active-shadow);
+}
+.segmented.has-thumb button,
+.segmented.has-thumb button.active {
+    background: transparent;
+    box-shadow: none;
 }
 
 .choice-pills {
@@ -1298,7 +1320,11 @@ html.kb-open .app-scroll {
     z-index: 1;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.15s ease;
+    transition: opacity 0.15s ease, width 0.22s var(--spring);
+    will-change: width;
+}
+.swipe-del-btn svg {
+    transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .swipe-card.swiping .swipe-del-btn,
 .swipe-card.swiped .swipe-del-btn {
@@ -1306,12 +1332,13 @@ html.kb-open .app-scroll {
     pointer-events: auto;
 }
 .swipe-card.full-swipe .swipe-del-btn {
-    width: 100%;
     flex-direction: row;
     justify-content: flex-start;
     padding-left: 20px;
     gap: 8px;
-    transition: width 0.16s ease;
+}
+.swipe-card.full-swipe .swipe-del-btn svg {
+    transform: scale(1.22);
 }
 .user-cell,
 .teacher-cell,
@@ -1342,11 +1369,17 @@ html.kb-open .app-scroll {
     background: var(--bg);
 }
 .swipe-card.collapsing {
-    max-height: 0 !important;
+    height: 0 !important;
+    min-height: 0 !important;
     margin-bottom: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
     border-width: 0 !important;
     opacity: 0;
-    transition: max-height 0.22s var(--spring), margin-bottom 0.22s var(--spring), opacity 0.16s ease;
+    transition: height 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+                margin-bottom 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+                border-width 0.18s ease,
+                opacity 0.18s ease;
 }
 .user-cell {
     padding: 10px 12px;
@@ -2135,7 +2168,7 @@ html.kb-open .app-scroll {
         animation: none;
     }
     .sheet, .backdrop, .card, .btn, .btn-soft, .chip, .choice-pill, .icon-btn,
-    .sec-icon-btn, .bulk-icon-btn, .segmented button, .seg-lang button,
-    .bulk-check, .select-all-box { transition-duration: 0.01ms; }
+    .sec-icon-btn, .bulk-icon-btn, .segmented button, .seg-lang button, .seg-thumb,
+    .swipe-del-btn, .swipe-del-btn svg, .bulk-check, .select-all-box { transition-duration: 0.01ms; }
 }
 
