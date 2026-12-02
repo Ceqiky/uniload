@@ -117,21 +117,43 @@
         return (s.allocations || []).some((a) => overMap.has(a.teacher_id));
     }
 
+    function syncBottomDock() {
+        const dock = document.getElementById('bottomDock');
+        if (!dock) return;
+        const showToolbar = state.authStatus === 'ok'
+            && state.perms.has('view_all')
+            && (state.tab === 'streams' || state.tab === 'teachers');
+        dock.style.display = showToolbar ? 'flex' : 'none';
+        document.documentElement.classList.toggle('has-bottom-dock', showToolbar);
+        const hidden = !showToolbar || state.sheetOpen || state.a4Open || state.bulkMode;
+        dock.classList.toggle('dock-hidden', hidden);
+    }
+
     function renderHeader() {
         const topbar = document.getElementById('appTopbar');
         const toolbar = document.getElementById('topToolbar');
+        const fabBtn = document.getElementById('fabAddBtn');
         const showToolbar = state.authStatus === 'ok'
             && state.perms.has('view_all')
             && (state.tab === 'streams' || state.tab === 'teachers');
         if (topbar) topbar.style.display = showToolbar ? 'block' : 'none';
         if (toolbar) toolbar.style.display = showToolbar ? 'block' : 'none';
         document.documentElement.style.setProperty('--screen-top-pad', showToolbar ? '0px' : 'var(--safe-top)');
+        syncBottomDock();
         if (!showToolbar) return;
 
         const input = document.getElementById('searchInput');
-        input.placeholder = state.tab === 'streams' ? tr('search_streams') : tr('search_teachers');
-        if (input.value !== state.search) input.value = state.search;
-        document.getElementById('searchClear').style.display = state.search ? 'block' : 'none';
+        if (input) {
+            input.placeholder = state.tab === 'streams' ? tr('search_streams') : tr('search_teachers');
+            if (input.value !== state.search) input.value = state.search;
+        }
+        const clearEl = document.getElementById('searchClear');
+        if (clearEl) clearEl.style.display = state.search ? 'inline-flex' : 'none';
+
+        if (fabBtn) {
+            const showFab = state.tab === 'streams' && state.perms.has('assign');
+            fabBtn.style.display = showFab ? 'inline-flex' : 'none';
+        }
 
         // One compact segmented row per tab — persistent DOM so .seg-thumb glides smoothly.
         const chipsEl = document.getElementById('filterChips');
@@ -144,13 +166,13 @@
             defs = [
                 ['all', tr('f_all'), state.streams.length],
                 ['issues', tr('f_issues'), issues],
-                ['free', tr('f_free'), free],
-                ['assigned', tr('f_assigned'), state.streams.length - free],
+                ['free', tr('f_free_short'), free],
+                ['assigned', tr('f_assigned_short'), state.streams.length - free],
             ];
             cur = state.streamStatus;
             action = 'stream-status';
             if (filterBtn) {
-                filterBtn.style.display = '';
+                filterBtn.style.display = 'inline-flex';
                 document.getElementById('filterDot').style.display = (state.streamSem || state.streamSplit) ? 'block' : 'none';
             }
         } else {
@@ -267,19 +289,14 @@
             const sameShape = nextLists.length === curLists.length &&
                 curLists.every((node, i) => node.getAttribute('data-auto-animate') === nextLists[i].getAttribute('data-auto-animate'));
             if (sameShape) {
-                const curGuide = el.querySelector('.guide-banner');
-                const nextGuide = tpl.content.querySelector('.guide-banner');
-                if (curGuide && nextGuide && curGuide.outerHTML !== nextGuide.outerHTML) {
-                    curGuide.replaceWith(nextGuide);
-                } else if (!curGuide && nextGuide) {
-                    el.prepend(nextGuide);
-                } else if (curGuide && !nextGuide) {
-                    curGuide.remove();
-                }
                 const curBar = el.querySelector('.section-bar');
                 const nextBar = tpl.content.querySelector('.section-bar');
                 if (curBar && nextBar && curBar.outerHTML !== nextBar.outerHTML) {
                     curBar.replaceWith(nextBar);
+                } else if (!curBar && nextBar) {
+                    el.prepend(nextBar);
+                } else if (curBar && !nextBar) {
+                    curBar.remove();
                 }
                 const curHeads = el.querySelectorAll('.sticky-head');
                 const nextHeads = tpl.content.querySelectorAll('.sticky-head');
@@ -372,37 +389,6 @@
         }
     }
 
-    function renderNextStepGuide(overMap) {
-        if (!state.perms.has('assign') || state.bulkMode || state.search.trim()) return '';
-        const freeCnt = state.streams.filter((s) => s.status !== 'full').length;
-        const overCnt = overMap.size;
-        if (!freeCnt && !overCnt) {
-            return `
-            <div class="guide-banner ok">
-                <div class="guide-banner-main">
-                    <div class="guide-banner-text c-ok">${esc(tr('guide_all_good'))}</div>
-                </div>
-            </div>`;
-        }
-        const parts = [];
-        if (freeCnt) parts.push(`${freeCnt} ${tr('guide_free_part')}`);
-        if (overCnt) parts.push(`${overCnt} ${tr('guide_over_part')}`);
-        const ctaHtml = freeCnt && state.streamStatus !== 'free'
-            ? `<button type="button" class="btn btn-primary btn-xs" data-action="stream-status" data-val="free">${esc(tr('guide_btn_free'))}</button>`
-            : (overCnt ? `<button type="button" class="btn btn-soft btn-xs" data-action="guide-goto-balance">${esc(tr('guide_btn_balance'))}</button>` : '');
-        return `
-        <div class="guide-banner">
-            <div class="guide-banner-main">
-                <div class="guide-banner-eyebrow">
-                    <span class="dot ${overCnt ? 'dot-err' : 'dot-warn'}"></span>
-                    <span>${esc(tr('guide_title'))}</span>
-                </div>
-                <div class="guide-banner-text num">${esc(parts.join(' · '))}</div>
-            </div>
-            ${ctaHtml}
-        </div>`;
-    }
-
     function renderStreamsView() {
         const list = filteredStreams();
         const canAssign = state.perms.has('assign');
@@ -415,13 +401,10 @@
             `<button type="button" class="filter-pill" data-action="clear-stream-filters">${esc(t)}</button>`
         ).join('');
 
-        const plusSvg = icon('plus', 18, '', 2.3);
         const checkSvg = icon('check', 13, '', 2.6);
         const inStreamBulk = state.bulkMode && state.bulkScope === 'streams';
         const isGrouped = !inStreamBulk;
         const allVisSelected = list.length > 0 && list.every((s) => state.bulkIds.has(s.id));
-
-        const guideHtml = renderNextStepGuide(overMap);
 
         let topStrip = '';
         if (canAssign && inStreamBulk) {
@@ -434,28 +417,19 @@
                     </button>
                 </div>
             </div>`;
-        } else {
-            topStrip = `<div class="section-bar">
-                <div class="section-left">
-                    <span class="num">${esc(tr('streams_found'))}: <strong>${list.length}</strong></span>
-                    ${tagsHtml}
-                </div>
-                ${canAssign ? `
-                <button type="button" class="sec-icon-btn" data-action="open-stream-form" aria-label="${esc(tr('add_stream'))}">
-                    ${plusSvg}
-                </button>` : ''}
-            </div>`;
+        } else if (tagsHtml) {
+            topStrip = `<div class="section-bar"><div class="section-left">${tagsHtml}</div></div>`;
         }
 
         if (!list.length) {
-            return `${guideHtml}${topStrip}<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
+            return `${topStrip}<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
         }
 
         const semOrder = [...new Set(list.map((s) => s.semester))].sort((a, b) => a - b);
         const showGroupHeaders = semOrder.length > 1;
         const trashSvg = icon('trash', 14, '', 2);
 
-        const renderStreamCard = (s, compact = false) => {
+        const renderStreamCard = (s, compact = false, dgk = '') => {
             const sel = inStreamBulk && state.bulkIds.has(s.id);
             let allocHtml = '';
             if (!s.allocations.length) {
@@ -480,8 +454,9 @@
                     allocHtml += `<span class="pill pill-free">+${fmt(s.remaining)} ${esc(tr('free_rem'))}</span>`;
                 }
             }
+            const dgkAttr = dgk ? ` data-dgk="${esc(dgk)}"` : '';
             return `
-            <article class="swipe-card ${sel ? 'selected' : ''}" data-sid="${s.id}">
+            <article class="swipe-card ${sel ? 'selected' : ''}" data-sid="${s.id}"${dgkAttr}>
                 ${canAssign ? `
                 <button type="button" class="swipe-del-btn" data-action="swipe-del-stream" data-id="${s.id}">
                     ${trashSvg}
@@ -531,15 +506,17 @@
             const autoOpen = Boolean(state.search.trim()) || state.streamStatus === 'issues' || state.streamStatus === 'free';
             const chevSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
             return Array.from(byDisc.values()).map((g) => {
+                if (g.items.length === 1) {
+                    return renderStreamCard(g.items[0], false, g.key);
+                }
                 const totalCr = g.items.reduce((a, x) => a + x.credits, 0);
                 const assignedCr = g.items.reduce((a, x) => a + x.assigned, 0);
-                const pct = totalCr ? Math.min(100, Math.round((assignedCr / totalCr) * 100)) : 0;
                 const hasFree = g.items.some((x) => x.status !== 'full');
                 const hasOver = g.items.some((x) => (x.allocations || []).some((a) => overMap.has(a.teacher_id)));
                 const hasVac = g.items.some((x) => x.has_vacancy);
                 const dotCls = hasOver ? 'dot-err' : (hasFree || hasVac ? 'dot-warn' : 'dot-ok');
-                const barColor = hasOver ? 'var(--err)' : (hasFree ? 'var(--warn)' : 'var(--ok)');
-                const isOpen = autoOpen || state.expandedDiscs.has(g.key) || g.items.length === 1;
+                const isOpen = autoOpen || state.expandedDiscs.has(g.key);
+                const sample = g.items[0];
                 return `
                 <article class="disc-group ${isOpen ? 'open' : ''}" data-dgk="${esc(g.key)}">
                     <button type="button" class="disc-head" data-action="toggle-disc-group" data-dgk="${esc(g.key)}">
@@ -554,7 +531,6 @@
                                 <span>${fmt(assignedCr)} / ${fmt(totalCr)} ${esc(tr('cr'))}</span>
                                 ${g.level >= 1 ? `<span class="pill pill-mag">${esc(tr('mag_badge'))}</span>` : ''}
                             </div>
-                            <div class="disc-mini-bar"><span style="width:${pct}%;background:${barColor};"></span></div>
                         </div>
                         <span class="disc-chev">${chevSvg}</span>
                     </button>
@@ -562,6 +538,10 @@
                         <div class="disc-body-inner">
                             <div class="disc-sub-list">
                                 ${g.items.map((s) => `<div class="disc-sub-item">${renderStreamCard(s, true)}</div>`).join('')}
+                                ${canAssign ? `
+                                <button type="button" class="disc-add-btn" data-action="open-stream-form-for-disc" data-sid="${sample.id}">
+                                    ${esc(tr('add_stream_to_disc'))}
+                                </button>` : ''}
                             </div>
                         </div>
                     </div>
@@ -581,7 +561,7 @@
             }).join('')
             : `<div class="list-items" data-auto-animate="${isGrouped ? 'disc-flat' : 'streams-flat'}">${isGrouped ? renderGroupedSection(list, semOrder[0] || 1) : list.map((s) => renderStreamCard(s, false)).join('')}</div>`;
 
-        return guideHtml + topStrip + bodyHtml;
+        return topStrip + bodyHtml;
     }
 
     function filteredTeachers() {
@@ -602,7 +582,6 @@
 
         const inTeacherBulk = state.bulkMode && state.bulkScope === 'teachers';
         const allVisSelected = list.length > 0 && list.every((t) => state.bulkIds.has(t.id));
-        const plusSvg = icon('plus', 18, '', 2.3);
         const checkSvg = icon('check', 13, '', 2.6);
         const topBar = (canAssign && inTeacherBulk)
             ? `<div class="section-bar bulk-bar-top">
@@ -613,10 +592,7 @@
                     </button>
                 </div>
             </div>`
-            : `<div class="section-bar">
-                <span class="num">${esc(tr('teachers_found'))}: <strong>${list.length}</strong></span>
-                ${canAssign ? `<button type="button" class="sec-icon-btn" data-action="open-teacher-form" aria-label="${esc(tr('add_teacher'))}">${plusSvg}</button>` : ''}
-            </div>`;
+            : '';
 
         if (!list.length) return topBar + `<div class="empty-state">${esc(tr('nothing_found'))}</div>`;
 
@@ -631,6 +607,9 @@
                 : (t.is_vacancy
                     ? `<span class="pill pill-vac">${esc(tr('vac_badge'))}</span>`
                     : '');
+            const skewHtml = (!t.is_vacancy && (t.sem1_warn || t.sem2_warn))
+                ? `<span class="sem-warn-pill">${esc(tr('sem_skew_warn'))} ${t.sem1_warn ? 'I' : ''}${t.sem1_warn && t.sem2_warn ? '/' : ''}${t.sem2_warn ? 'II' : ''}</span>`
+                : '';
             return `
             <article class="swipe-card ${sel ? 'selected' : ''}" data-tid="${t.id}">
                 ${canAssign ? `
@@ -647,6 +626,7 @@
                                     <div class="t-md" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                                         <span>${esc(t.short_name)}</span>
                                         ${badgeHtml}
+                                        ${skewHtml}
                                     </div>
                                     <div class="t-sm muted">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
                                 </div>
@@ -1053,7 +1033,7 @@
                 <span class="sem-warn-pill">⚠ ${esc(tr('sem_skew_warn'))} (${t.sem1_warn ? 'I' : ''}${t.sem1_warn && t.sem2_warn ? ', ' : ''}${t.sem2_warn ? 'II' : ''} ${esc(tr('sem'))})</span>
             </div>` : '';
 
-        const courses = h.streams.map((s) => `
+        const renderCourseCard = (s) => `
             <article class="card">
                 <div class="stream-head">
                     <div class="stream-title">${esc(s.discipline)}</div>
@@ -1062,7 +1042,6 @@
                 <div class="meta-line">
                     <span class="meta-tag">${esc(s.groups)}</span>
                     <span class="num"><strong>${fmt(s.my_credits)}</strong> ${esc(tr('cr'))} (${s.my_hours} ${esc(tr('hr'))})</span>
-                    <span>· ${s.semester} ${esc(tr('sem'))}</span>
                 </div>
                 <div class="course-footer-row">
                     <span class="t-xs muted">${s.is_split ? `${fmt(s.my_credits)} / ${fmt(s.credits)} ${esc(tr('cr'))}` : ''}</span>
@@ -1070,7 +1049,23 @@
                         ${esc(tr('req_change_btn'))}
                     </button>
                 </div>
-            </article>`).join('');
+            </article>`;
+
+        const sem1List = h.streams.filter((s) => s.semester === 1);
+        const sem2List = h.streams.filter((s) => s.semester !== 1);
+        let coursesHtml = '';
+        if (!h.streams.length) {
+            coursesHtml = `<div class="empty-state">${esc(tr('teacher_no_streams'))}</div>`;
+        } else {
+            if (sem1List.length) {
+                coursesHtml += `<div class="sem-divider-title"><span>${esc(tr('f_sem1_full'))}</span><span class="num">${fmt(t.sem1)} ${esc(tr('cr'))}</span></div>`
+                    + sem1List.map(renderCourseCard).join('');
+            }
+            if (sem2List.length) {
+                coursesHtml += `<div class="sem-divider-title"><span>${esc(tr('f_sem2_full'))}</span><span class="num">${fmt(t.sem2)} ${esc(tr('cr'))}</span></div>`
+                    + sem2List.map(renderCourseCard).join('');
+            }
+        }
 
         const myRequests = (h.requests || []).filter((x) => x.request_type === 'comment' || x.request_type === 'request_change');
         const myRequestsHtml = myRequests.length ? `
@@ -1097,48 +1092,31 @@
                 </div>`;
             }).join('')}` : '';
 
-        const editSvg = icon('pencil', 15, '', 2.1);
         return profileHero + overloadBanner + `
         <div class="hero-card num">
             <div class="row-between">
-                <div class="t-lg">${esc(t.full_name)}</div>
+                <div class="t-sm muted">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
                 <span class="pill ${h.confirmed_at ? 'pill-ok' : 'pill-vac'}">${esc(h.confirmed_at ? tr('status_approved') : tr('status_pending'))}</span>
             </div>
-            <div class="t-sm muted" style="margin-top:2px;">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
-            <div class="meter" style="margin:11px 0 6px;"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
+            <div class="meter" style="margin:10px 0 6px;"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
             <div class="row-between t-sm">
                 <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
                 <strong style="color:${color};">${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))} (${t.hours} ${esc(tr('hr'))})</strong>
             </div>
             ${semWarnHtml}
-            <button class="btn ${h.confirmed_at ? 'btn-ghost' : 'btn-ok'} btn-block" style="margin-top:12px;" data-action="confirm-my-load">
+            ${t.competencies ? `
+                <div class="t-xs muted" style="margin-top:8px;padding-top:8px;border-top:0.5px solid var(--sep);">
+                    <span class="fw-6">${esc(tr('lbl_comp'))}:</span> ${esc(t.competencies)}
+                </div>` : ''}
+            <button class="btn ${h.confirmed_at ? 'btn-ghost' : 'btn-ok'} btn-block" style="margin-top:11px;" data-action="confirm-my-load">
                 ${esc(h.confirmed_at ? tr('my_confirmed') : tr('my_confirm_btn'))}
             </button>
         </div>
-        <div class="card" style="margin-bottom:12px;">
-            <div class="row-between" style="margin-bottom:6px;">
-                <span class="t-xs fw-7 muted" style="text-transform:uppercase;">${esc(tr('my_profile_title'))}</span>
-                <button type="button" class="sec-icon-btn profile-edit-btn" data-action="open-my-profile-edit" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>
-            </div>
-            <div class="t-md fw-6" style="margin-bottom:2px;">${esc(t.full_name)}</div>
-            <div class="t-sm muted" style="margin-bottom:6px;">
-                ${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))} (${fmt(t.target)} ${esc(tr('cr'))})
-            </div>
-            ${t.competencies ? `
-                <div class="t-xs muted" style="margin-top:4px;">
-                    <span class="fw-6">${esc(tr('lbl_comp'))}:</span> ${esc(t.competencies)}
-                </div>` : `
-                <div class="t-xs muted" style="margin-top:4px;font-style:italic;">
-                    ${esc(tr('comp_empty_hint'))}
-                </div>`}
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <button class="btn btn-soft" style="flex:1;" data-action="open-note-sheet">${esc(tr('my_note_btn'))}</button>
+            <button class="btn btn-ghost" style="flex:1;" data-action="preview-form2" data-id="${t.id}">${esc(tr('open_f2_a4'))}</button>
         </div>
-        <div style="display:flex;gap:8px;margin-bottom:14px;">
-            <button class="btn btn-soft" style="flex:1;" data-action="open-my-profile-edit">${esc(tr('edit_my_profile_btn'))}</button>
-            <button class="btn btn-ghost" style="flex:1;" data-action="open-note-sheet">${esc(tr('my_note_btn'))}</button>
-            <button class="btn btn-ghost" data-action="preview-form2" data-id="${t.id}">${esc(tr('open_f2_a4'))}</button>
-        </div>
-        <div class="section-bar"><span>${esc(tr('my_courses'))}: ${h.streams.length}</span></div>
-        ${courses || `<div class="empty-state">${esc(tr('teacher_no_streams'))}</div>`}
+        ${coursesHtml}
         ${myRequestsHtml}`;
     }
 
@@ -1318,6 +1296,7 @@
         Object.assign(T, {
             renderAll,
             renderHeader,
+            syncBottomDock,
             renderMain,
             renderTabBar,
             renderBulkBar,

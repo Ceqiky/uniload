@@ -126,7 +126,6 @@
         streamStatus: 'all',
         streamSem: '',
         streamSplit: false,
-        streamViewMode: (() => { try { return localStorage.getItem('uniload_stream_view') || 'grouped'; } catch (_) { return 'grouped'; } })(),
         expandedDiscs: new Set(),
         balTab: 'recs',
         a4Zoom: 1,
@@ -390,6 +389,7 @@
             syncBulkSelectionDom(scope, [numId]);
             return;
         }
+        syncBottomDock();
         if (scope === 'teacher-streams') {
             renderSheet();
             renderBulkBar();
@@ -404,6 +404,7 @@
         state.bulkMode = false;
         state.bulkScope = null;
         state.bulkIds.clear();
+        syncBottomDock();
         if (!rerender) {
             renderBulkBar();
             return;
@@ -489,6 +490,7 @@
     const {
         renderAll,
         renderHeader,
+        syncBottomDock,
         renderMain,
         renderTabBar,
         renderBulkBar,
@@ -500,6 +502,7 @@
         showIosConfirm,
         showOverCapDialog,
         updateSplitDom,
+        renderDiscSuggestionsHtml,
         resetSwipeCard,
         openSheet,
         closeSheet,
@@ -732,6 +735,38 @@
                     type: 'stream-form',
                     form: { id: null, discipline_ru: '', discipline_kk: '', groups: '', students: 25, credits: 5, semester: 1, with_lecture: true, level: 0 },
                 });
+            } else if (act === 'open-stream-form-for-disc') {
+                haptic.tap();
+                const sample = state.streams.find((x) => x.id === Number(actEl.dataset.sid));
+                openSheet({
+                    type: 'stream-form',
+                    form: {
+                        id: null,
+                        discipline_ru: sample ? (sample.discipline_ru || sample.discipline) : '',
+                        discipline_kk: sample ? (sample.discipline_kk || sample.discipline) : '',
+                        groups: '',
+                        students: 25,
+                        credits: sample ? sample.credits : 5,
+                        semester: sample ? sample.semester : 1,
+                        with_lecture: sample ? Boolean(sample.with_lecture) : true,
+                        level: sample ? Number(sample.level || 0) : 0,
+                    },
+                });
+            } else if (act === 'sf-pick-disc') {
+                haptic.select();
+                const sample = state.streams.find((x) => x.id === Number(actEl.dataset.sid));
+                const f = state.sheetCtx?.form;
+                if (sample && f) {
+                    f.discipline_ru = sample.discipline_ru || sample.discipline;
+                    f.discipline_kk = sample.discipline_kk || sample.discipline;
+                    f.groups = document.getElementById('sfGroups')?.value ?? f.groups;
+                    f.students = Number(document.getElementById('sfStudents')?.value) || f.students;
+                    f.credits = Number(document.getElementById('sfCredits')?.value) || sample.credits || f.credits;
+                    f.semester = sample.semester;
+                    f.with_lecture = Boolean(sample.with_lecture);
+                    f.level = Number(sample.level || 0);
+                    renderSheet();
+                }
             } else if (act === 'edit-current-stream') {
                 haptic.tap();
                 const s = state.sheetCtx.stream;
@@ -1562,12 +1597,44 @@
                 state.search = '';
                 renderAll();
                 document.getElementById('appScroll')?.scrollTo({ top: 0 });
-            } else if (act === 'guide-goto-balance') {
-                haptic.select();
-                state.tab = 'balance';
-                state.balTab = 'recs';
-                renderAll();
-                document.getElementById('appScroll')?.scrollTo({ top: 0 });
+            } else if (act === 'open-pick-streams') {
+                haptic.tap();
+                const tid = Number(actEl.dataset.id);
+                const t = state.teachers.find((x) => x.id === tid) || state.sheetCtx?.teacher;
+                if (t) {
+                    openSheet({ type: 'pick-streams-for-teacher', teacherId: tid, teacher: t });
+                }
+            } else if (act === 'assign-picked-stream') {
+                haptic.tap('medium');
+                const sid = Number(actEl.dataset.sid);
+                const tid = Number(actEl.dataset.tid);
+                const replaceTid = actEl.dataset.replaceTid ? Number(actEl.dataset.replaceTid) : null;
+                const body = { item_id: sid, teacher_id: tid, cap_mode: 'check' };
+                if (replaceTid) body.replace_teacher_id = replaceTid;
+                let d;
+                try {
+                    d = await api('/api/tma/assign', { method: 'POST', body });
+                } catch (err) {
+                    if (err.code === 'teacher_over_cap') {
+                        haptic.err();
+                        const choice = await showOverCapDialog(err.params);
+                        if (!choice) return;
+                        d = await api('/api/tma/assign', { method: 'POST', body: { ...body, cap_mode: choice } });
+                    } else {
+                        throw err;
+                    }
+                }
+                haptic.ok();
+                applyBootstrap(d);
+                renderSheet();
+                // Keep parent teacher sheet on stack fresh when user goes Back
+                const parentEntry = state.sheetStack[state.sheetStack.length - 1];
+                if (parentEntry?.ctx?.type === 'teacher' && parentEntry.ctx.teacher?.id === tid) {
+                    api(`/api/tma/teacher/${tid}`).then((td) => {
+                        parentEntry.ctx = { ...parentEntry.ctx, teacher: td.teacher, streams: td.streams };
+                    }).catch(() => {});
+                }
+                showToast(tr('saved'), d.undo);
             } else if (act === 'toggle-disc-group') {
                 haptic.select();
                 const dgk = actEl.dataset.dgk;
@@ -1762,13 +1829,19 @@
     document.addEventListener('input', (e) => {
         if (e.target.id === 'searchInput') {
             state.search = e.target.value;
-            document.getElementById('searchClear').style.display = state.search ? 'block' : 'none';
+            document.getElementById('searchClear').style.display = state.search ? 'inline-flex' : 'none';
             renderMain();
         } else if (e.target.dataset.action === 'sheet-search' && state.sheetCtx) {
             state.sheetCtx.q = e.target.value;
             const box = document.getElementById('sheetAllTeachersList');
             if (box) {
                 box.innerHTML = renderSheetCandidatesHtml(state.sheetCtx);
+            }
+        } else if (e.target.dataset.action === 'sf-disc-input' && state.sheetCtx?.type === 'stream-form') {
+            state.sheetCtx.form.discipline_ru = e.target.value;
+            const box = document.getElementById('sfDiscSuggestBox');
+            if (box) {
+                box.innerHTML = renderDiscSuggestionsHtml(e.target.value, state.sheetCtx.form.semester);
             }
         } else if (e.target.dataset.action === 'split-input' && state.sheetCtx) {
             const idx = Number(e.target.dataset.idx);

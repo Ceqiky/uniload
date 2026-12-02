@@ -102,6 +102,9 @@ html, body {
     overscroll-behavior-y: contain;
     padding-bottom: calc(74px + var(--safe-bottom));
 }
+html.has-bottom-dock .app-scroll {
+    padding-bottom: calc(134px + var(--safe-bottom));
+}
 
 button, input, textarea {
     font: inherit;
@@ -135,6 +138,9 @@ html.kb-open .tabbar,
 html.kb-open .bulk-bar {
     display: none !important;
 }
+html.kb-open .bottom-dock {
+    bottom: 10px;
+}
 html.kb-open,
 html.kb-open body,
 html.kb-open .app-scroll {
@@ -142,10 +148,10 @@ html.kb-open .app-scroll {
     background: var(--bg);
 }
 html.kb-open .app-scroll {
-    padding-bottom: 14px !important;
+    padding-bottom: 68px !important;
 }
 
-/* Sticky Search & Filter Topbar */
+/* Sticky Filter Topbar (Clean single segmented row) */
 .topbar {
     position: sticky;
     top: 0;
@@ -154,7 +160,7 @@ html.kb-open .app-scroll {
     backdrop-filter: saturate(180%) blur(22px);
     -webkit-backdrop-filter: saturate(180%) blur(22px);
     border-bottom: 0.5px solid var(--sep);
-    padding: calc(8px + var(--safe-top)) 14px 10px;
+    padding: calc(8px + var(--safe-top)) 14px 9px;
 }
 
 .toolbar { margin-top: 0; }
@@ -198,7 +204,15 @@ html.kb-open .app-scroll {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 3px;
+    padding: 0 5px;
+    font-size: 12px;
+    white-space: nowrap;
+    min-width: 0;
+}
+.filter-seg .seg-count {
+    font-size: 11px;
+    margin-left: 1px;
 }
 
 .chips {
@@ -1750,7 +1764,7 @@ html.kb-open .app-scroll {
     display: none;
 }
 
-.filter-row { margin-top: 7px; }
+.filter-row { margin-top: 0; }
 .filter-seg { margin-bottom: 0; }
 .filter-seg button { min-height: 32px; padding: 5px 4px; font-size: var(--fs-xs); }
 .seg-count { opacity: 0.6; font-weight: 500; margin-left: 2px; }
@@ -2272,44 +2286,204 @@ html.kb-open .app-scroll {
     animation: tabBodyEnter 0.20s var(--spring-out) both;
 }
 
-/* Beginner Next-Step Guide Banner */
-.guide-banner {
+/* Floating Bottom Dock (Search + Filter + FAB +) */
+.bottom-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(64px + var(--safe-bottom));
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    z-index: 160;
+    pointer-events: none;
+    transition: transform 0.24s var(--spring), opacity 0.2s ease, bottom 0.2s ease;
+}
+.bottom-dock.dock-hidden {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.96);
+    pointer-events: none !important;
+}
+.dock-search-pill {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: saturate(180%) blur(24px);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    border: 0.5px solid var(--sep);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.08);
+    display: flex;
+    align-items: center;
+    padding: 0 6px 0 13px;
+    gap: 6px;
+    pointer-events: auto;
+}
+html[data-theme="dark"] .dock-search-pill {
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45), 0 0.5px 0 rgba(255, 255, 255, 0.08) inset;
+}
+.dock-search-ico {
+    color: var(--muted);
+    flex-shrink: 0;
+    pointer-events: none;
+}
+.dock-search-input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: none;
+    background: transparent;
+    font-size: var(--fs-sm);
+    color: var(--text);
+}
+.dock-search-input::placeholder {
+    color: var(--muted);
+}
+.dock-clear-btn {
+    border: none;
+    background: var(--surface-2);
+    color: var(--muted);
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    font-size: 11px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.dock-filter-btn {
+    position: relative;
+    border: none;
+    background: var(--surface-2);
+    color: var(--text);
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.12s ease, background-color 0.15s ease;
+}
+.dock-filter-btn:active { transform: scale(0.92); }
+.dock-filter-btn .icon-dot {
+    top: 5px;
+    right: 5px;
+}
+.fab-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    border: none;
+    background: var(--accent);
+    color: var(--accent-fg);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    pointer-events: auto;
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 40%, rgba(0, 0, 0, 0.22));
+    transition: transform 0.22s var(--spring), opacity 0.18s ease;
+}
+.fab-btn:active {
+    transform: scale(0.90);
+}
+
+/* Native iOS Bulk Mode entrance animations */
+@keyframes bulkCheckIn {
+    from { width: 0; margin-right: -6px; opacity: 0; transform: scale(0.45); }
+    to   { width: 22px; margin-right: 0; opacity: 1; transform: scale(1); }
+}
+@keyframes bulkTopIn {
+    from { opacity: 0; transform: translate3d(0, -10px, 0); }
+    to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.bulk-check {
+    animation: bulkCheckIn 0.22s var(--spring) both;
+}
+.bulk-bar-top {
+    animation: bulkTopIn 0.22s var(--spring) both;
+}
+.swipe-card {
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+/* Sticky Sheet Header & Footer + Grouped Form Sections */
+.sheet-sticky-head {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    margin: -2px -16px 12px;
+    padding: 4px 16px 10px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 0.5px solid var(--sep);
+}
+.sheet-sticky-head .sheet-title-row {
+    margin-bottom: 0;
+}
+.sheet-sticky-sub {
+    margin-top: 3px;
+    padding-left: 40px;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.sheet-sticky-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 25;
+    margin: 14px -16px calc(-22px - var(--safe-bottom));
+    padding: 10px 16px calc(16px + var(--safe-bottom));
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-top: 0.5px solid var(--sep);
+}
+.form-section-card {
+    background: var(--bg);
+    border: 0.5px solid var(--sep);
+    border-radius: var(--radius-md);
+    padding: 12px;
+    margin-bottom: 12px;
+}
+.form-section-card .form-group:last-child,
+.form-section-card .form-grid-2:last-child .form-group {
+    margin-bottom: 0;
+}
+.form-section-card .field-input {
+    background: var(--surface);
+}
+
+/* Symmetric #sheetAllocBar inside stream sheet */
+#sheetAllocBar {
+    padding: 10px 12px 11px !important;
+    margin-top: 0;
+    margin-bottom: 12px;
+}
+#sheetAllocBar .alloc-bar-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    background: var(--surface);
-    border: 0.5px solid var(--sep);
-    border-radius: var(--radius-md);
-    padding: 10px 12px;
-    margin-bottom: 10px;
+    gap: 8px;
+    margin-bottom: 8px;
 }
-.guide-banner.ok {
-    background: color-mix(in srgb, var(--ok) 9%, var(--surface));
-    border-color: color-mix(in srgb, var(--ok) 28%, transparent);
-}
-.guide-banner-main {
-    min-width: 0;
-    flex: 1;
-}
-.guide-banner-eyebrow {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.3px;
-    color: var(--muted);
-    margin-bottom: 2px;
-}
-.guide-banner-text {
-    font-size: var(--fs-sm);
-    font-weight: 600;
-    color: var(--text);
+#sheetAllocBar .link-btn {
+    min-height: 22px;
+    padding: 2px 4px;
+    line-height: 1.2;
 }
 
-/* Discipline Accordion Group (iOS Grouped Inset Style) */
+/* Discipline Accordion Group (iOS Grouped Inset Style — clean, no bottom bar) */
 .disc-group {
     background: var(--surface);
     border: 0.5px solid var(--sep);
@@ -2362,19 +2536,6 @@ html.kb-open .app-scroll {
     font-size: var(--fs-xs);
     color: var(--muted);
 }
-.disc-mini-bar {
-    height: 3px;
-    border-radius: 99px;
-    background: var(--surface-2);
-    margin-top: 7px;
-    overflow: hidden;
-}
-.disc-mini-bar > span {
-    display: block;
-    height: 100%;
-    border-radius: 99px;
-    transition: width 0.32s var(--spring);
-}
 .disc-chev {
     color: var(--muted);
     flex-shrink: 0;
@@ -2417,23 +2578,70 @@ html.kb-open .app-scroll {
     background: transparent;
     padding: 10px 14px;
 }
-
-.view-mode-btn {
+.disc-add-btn {
+    width: 100%;
     border: none;
+    background: transparent;
+    color: var(--accent);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    padding: 11px 14px;
+    text-align: center;
+    cursor: pointer;
+    border-top: 0.5px solid var(--sep);
+    transition: background-color 0.14s ease;
+}
+.disc-add-btn:active {
     background: var(--surface-2);
+}
+
+/* Discipline autocomplete suggestions in stream-form */
+.disc-match-hint {
+    margin-top: 5px;
+    font-size: var(--fs-xs);
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.disc-sugg-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 7px;
+}
+.disc-sugg-pill {
+    border: 0.5px solid var(--sep);
+    background: var(--surface);
     color: var(--text);
     border-radius: 999px;
-    padding: 5px 10px;
+    padding: 4px 10px;
     font-size: var(--fs-xs);
-    font-weight: 600;
     cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 30px;
-    transition: transform 0.12s ease, background-color 0.15s ease;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
-.view-mode-btn:active { transform: scale(0.95); }
+.disc-sugg-pill:active {
+    background: var(--surface-2);
+}
+
+/* Semester divider inside sheets & teacher home */
+.sem-divider-title {
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+    color: var(--muted);
+    margin: 12px 2px 7px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.sem-divider-title:first-child {
+    margin-top: 2px;
+}
 
 .teacher-chip.over {
     background: var(--pill-free-bg);
@@ -2446,12 +2654,12 @@ html.kb-open .app-scroll {
     .screen.animate .hero-card, .screen.animate .dash-card, .screen.animate .profile-hero,
     .screen.animate .segmented, .screen.animate .ios-group, .screen.animate .meter > span, .screen.animate .ring-fg,
     .sheet-scroll.slide-push, .sheet-scroll.slide-pop, .sheet-scroll.slide-reveal,
-    .tab-body-enter, .bulk-check svg, .select-all-box svg {
+    .tab-body-enter, .bulk-check, .bulk-bar-top, .bulk-check svg, .select-all-box svg {
         animation: none;
     }
     .sheet, .backdrop, .card, .btn, .btn-soft, .chip, .choice-pill, .icon-btn,
     .sec-icon-btn, .bulk-icon-btn, .segmented button, .seg-lang button, .seg-thumb,
     .swipe-del-btn, .swipe-del-btn svg, .bulk-check, .select-all-box,
-    .disc-body-wrap, .disc-chev { transition-duration: 0.01ms; }
+    .disc-body-wrap, .disc-chev, .bottom-dock, .fab-btn { transition-duration: 0.01ms; }
 }
 

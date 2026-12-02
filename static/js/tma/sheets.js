@@ -6,6 +6,7 @@
     window.TMA.initSheets = function initSheets(T) {
         const { tg, state, tr, roleName, esc, fmt, api, icon, attachAutoAnimate, patchAnimatedList, positionSegThumb, syncSegThumbs } = T;
         const exitBulkMode = (...a) => T.exitBulkMode(...a);
+        const syncBottomDock = () => T.syncBottomDock?.();
 
     function showIosConfirm(message, confirmLabel) {
         return new Promise((resolve) => {
@@ -211,6 +212,7 @@
             sheetEl.classList.add('open');
         }
         syncBackBtn();
+        syncBottomDock();
     }
 
     function closeSheet(opts = {}) {
@@ -232,6 +234,7 @@
             backdropEl.classList.add('open');
             sheetEl.classList.add('open');
             syncBackBtn();
+            syncBottomDock();
             return true;
         }
         state.sheetStack = [];
@@ -248,6 +251,7 @@
         backdropEl.classList.remove('open');
         sheetEl.classList.remove('open');
         syncBackBtn();
+        syncBottomDock();
         restoreAppScrollIfIdle();
         return false;
     }
@@ -274,6 +278,8 @@
                     };
                     renderSheet();
                 }
+            } else if (ctx.type === 'pick-streams-for-teacher') {
+                renderSheet();
             }
         } catch (e) {
             // ignore transient refresh failure
@@ -334,6 +340,7 @@
         a4ModalEl.classList.add('open');
         requestAnimationFrame(fitA4InModal);
         syncBackBtn();
+        syncBottomDock();
     }
 
     function closeA4Preview() {
@@ -341,6 +348,7 @@
         a4ModalEl.classList.remove('open');
         document.getElementById('a4Stage').innerHTML = '';
         syncBackBtn();
+        syncBottomDock();
         restoreAppScrollIfIdle();
     }
 
@@ -377,10 +385,13 @@
 
         const staffHtml = staffRest.map((c) => {
             const inStream = assignedIds.has(c.teacher_id);
+            const willOver = !inStream && c.target > 0 && Number(c.after_year) > Number(c.target) + 0.05;
+            const hasRoom = !inStream && !willOver && Number(c.free) > 0;
+            const capCls = willOver ? 'c-err fw-6' : (hasRoom ? 'c-ok' : 'muted');
             return `
             <div class="cand-row" style="padding:8px 11px;">
                 <div style="min-width:0;flex:1;">
-                    <div class="t-md">${esc(c.short_name)} <span class="muted t-xs">(${fmt(c.year)}/${fmt(c.target)} ${esc(tr('cr'))})</span></div>
+                    <div class="t-md">${esc(c.short_name)} <span class="${capCls} t-xs num">(${fmt(c.year)}/${fmt(c.target)} ${esc(tr('cr'))})</span></div>
                 </div>
                 ${inStream
                     ? `<button class="btn btn-ok btn-sm" data-action="remove-one-share" data-tid="${c.teacher_id}">${esc(tr('in_stream'))}</button>`
@@ -413,15 +424,18 @@
         return (staffHtml || `<div class="empty-state" style="padding:12px 0;">${esc(tr('nothing_found'))}</div>`) + vacHtml;
     }
 
-    function sheetHeader(title, rightHtml = '') {
+    function sheetHeader(title, rightHtml = '', subtitleHtml = '') {
         const backSvg = icon('chevronLeft', 18, '', 2.4);
         return `
-            <div class="sheet-title-row">
-                <div class="sheet-title-left">
-                    <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
-                    <div class="t-lg" style="min-width:0;">${esc(title)}</div>
+            <div class="sheet-sticky-head">
+                <div class="sheet-title-row">
+                    <div class="sheet-title-left">
+                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
+                        <div class="t-lg" style="min-width:0;">${esc(title)}</div>
+                    </div>
+                    ${rightHtml}
                 </div>
-                ${rightHtml}
+                ${subtitleHtml ? `<div class="sheet-sticky-sub num">${subtitleHtml}</div>` : ''}
             </div>`;
     }
 
@@ -434,16 +448,18 @@
                 ? `<div class="t-lg" style="min-width:0;">${esc(ctx.title)}</div>`
                 : `<div class="sk-box sk-line" style="width:58%;height:20px;margin-bottom:0;"></div>`;
             const subHtml = ctx.subtitle
-                ? `<div class="t-sm muted num" style="margin:2px 0 12px;">${esc(ctx.subtitle)}</div>`
-                : `<div class="sk-box sk-line" style="width:46%;height:13px;margin:4px 0 14px;"></div>`;
+                ? `<div class="sheet-sticky-sub num">${esc(ctx.subtitle)}</div>`
+                : `<div class="sheet-sticky-sub"><div class="sk-box sk-line" style="width:46%;height:12px;margin:2px 0 0;"></div></div>`;
             const head = `
-                <div class="sheet-title-row" style="margin-bottom:3px;">
-                    <div class="sheet-title-left">
-                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
-                        ${titleHtml}
+                <div class="sheet-sticky-head">
+                    <div class="sheet-title-row">
+                        <div class="sheet-title-left">
+                            <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
+                            ${titleHtml}
+                        </div>
                     </div>
-                </div>
-                ${subHtml}`;
+                    ${subHtml}
+                </div>`;
 
             if (ctx.kind === 'teacher') {
                 sheetBody.innerHTML = head + `
@@ -489,21 +505,19 @@
 
         if (ctx.type === 'stream') {
             const s = ctx.stream;
-            const backSvg = icon('chevronLeft', 18, '', 2.4);
             const editSvg = icon('pencil', 15, '', 2.1);
-            const headHtml = `
-                <div id="streamSheetHead">
-                    <div class="row-start" style="margin-bottom:3px;align-items:center;gap:8px;">
-                        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
-                            <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
-                            <div class="t-lg" style="min-width:0;">${esc(s.discipline)}</div>
-                        </div>
-                        <button type="button" class="sec-icon-btn profile-edit-btn" data-action="edit-current-stream" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>
+            const editBtnHtml = `<button type="button" class="sec-icon-btn profile-edit-btn" data-action="edit-current-stream" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>`;
+            const subHtml = `${esc(s.groups)} · <strong>${fmt(s.credits)} ${esc(tr('cr'))} (${s.hours} ${esc(tr('hr'))})</strong> · ${s.semester} ${esc(tr('sem'))}`;
+            const headHtml = `<div id="streamSheetHead" class="sheet-sticky-head">
+                <div class="sheet-title-row">
+                    <div class="sheet-title-left">
+                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${icon('chevronLeft', 18, '', 2.4)}</button>
+                        <div class="t-lg" style="min-width:0;">${esc(s.discipline)}</div>
                     </div>
-                    <div class="t-sm muted num" style="margin-bottom:12px;">
-                        ${esc(s.groups)} · <strong>${fmt(s.credits)} ${esc(tr('cr'))} (${s.hours} ${esc(tr('hr'))})</strong> · ${s.semester} ${esc(tr('sem'))}
-                    </div>
-                </div>`;
+                    ${editBtnHtml}
+                </div>
+                <div class="sheet-sticky-sub num">${subHtml}</div>
+            </div>`;
 
             let modeBodyHtml = '';
             if (ctx.mode === 'split') {
@@ -567,17 +581,19 @@
                                     <span class="t-xs muted num">${fmt(t.year)}/${fmt(t.target)} ${esc(tr('cr'))}</span>
                                 </button>`).join('')}
                         </div>` : ''}
-                    <button id="splitSaveBtn" class="btn btn-primary btn-block" ${over ? 'disabled style="opacity:0.45;"' : ''} data-action="split-save">
-                        ${esc(tr('split_save'))}
-                    </button>`;
+                    <div class="sheet-sticky-foot">
+                        <button id="splitSaveBtn" class="btn btn-primary btn-block" ${over ? 'disabled style="opacity:0.45;"' : ''} data-action="split-save">
+                            ${esc(tr('split_save'))}
+                        </button>
+                    </div>`;
             } else {
                 const assignedIds = new Set(s.allocations.map((a) => a.teacher_id));
                 const replaceTarget = s.allocations.find((a) => a.teacher_id === ctx.replaceTid);
                 const actionLabel = replaceTarget ? tr('replace_btn') : (s.allocations.length ? tr('add_to_stream') : tr('assign_1tap'));
 
                 const allocBar = s.allocations.length ? `
-                    <div id="sheetAllocBar" class="card" style="background:var(--bg);padding:10px 12px;margin-bottom:12px;">
-                        <div class="row-between" style="margin-bottom:6px;">
+                    <div id="sheetAllocBar" class="card" style="background:var(--bg);">
+                        <div class="alloc-bar-head">
                             <span class="t-xs fw-7 muted" style="text-transform:uppercase;">${esc(tr('current_alloc'))} (${s.allocations.length})</span>
                             <button class="link-btn c-err t-xs" data-action="clear-stream">${esc(tr('clear_all'))}</button>
                         </div>
@@ -665,19 +681,49 @@
             const t = ctx.teacher;
             const canEdit = state.perms.has('assign');
             const inPopupBulk = canEdit && state.bulkMode && state.bulkScope === 'teacher-streams';
-            const backSvg = icon('chevronLeft', 18, '', 2.4);
             const editSvg = icon('pencil', 15, '', 2.1);
             const unassignSvg = icon('x', 14, '', 2.2);
             const checkSvg = icon('check', 13, '', 2.6);
-            const html = `
-                <div class="row-start" style="margin-bottom:3px;align-items:center;gap:8px;">
-                    <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
-                        <button type="button" class="sec-icon-btn neutral" data-action="close-sheet" aria-label="Назад" title="Назад">${backSvg}</button>
-                        <div class="t-lg" style="min-width:0;">${esc(t.full_name)}</div>
+            const editBtn = canEdit ? `<button type="button" class="sec-icon-btn profile-edit-btn" data-action="edit-teacher" data-id="${t.id}" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>` : '';
+            const subTxt = `${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}`;
+
+            const renderTeacherStreamCard = (s) => {
+                const sel = inPopupBulk && state.bulkIds.has(s.id);
+                return `
+                <article class="swipe-card sheet-swipe-card ${sel ? 'selected' : ''}" data-sid="${s.id}">
+                    ${canEdit ? `
+                    <button type="button" class="swipe-del-btn" data-action="swipe-unassign-stream" data-id="${s.id}" data-tid="${t.id}">
+                        ${unassignSvg}
+                        <span>${esc(tr('unassign_btn'))}</span>
+                    </button>` : ''}
+                    <div class="teacher-stream-cell" ${canEdit ? `data-swipeable="1" data-selectable="1" data-scope="teacher-streams" data-action="jump-stream" data-id="${s.id}" data-tid="${t.id}" style="cursor:pointer;"` : ''}>
+                        ${inPopupBulk ? `<div class="bulk-check">${sel ? checkSvg : ''}</div>` : ''}
+                        <div style="min-width:0;flex:1;">
+                            <div class="t-md">${esc(s.discipline)}</div>
+                            <div class="t-xs muted">${esc(s.groups)}</div>
+                        </div>
+                        <span class="pill pill-lec num">${fmt(s.my_credits)} ${esc(tr('cr'))}</span>
                     </div>
-                    ${canEdit ? `<button type="button" class="sec-icon-btn profile-edit-btn" data-action="edit-teacher" data-id="${t.id}" aria-label="${esc(tr('edit_btn'))}" title="${esc(tr('edit_btn'))}">${editSvg}</button>` : ''}
-                </div>
-                <div class="t-sm muted" style="margin:2px 0 10px;">${esc(t.position)} · ${esc(t.degree)} · ${t.rate} ${esc(tr('rate_short'))}</div>
+                </article>`;
+            };
+
+            const sem1Items = ctx.streams.filter((s) => s.semester === 1);
+            const sem2Items = ctx.streams.filter((s) => s.semester !== 1);
+            const hasBothSem = sem1Items.length > 0 && sem2Items.length > 0;
+            const streamsSectionHtml = !ctx.streams.length
+                ? `<div class="empty-state" style="padding:18px 0;">${esc(tr('teacher_no_streams'))}</div>`
+                : (hasBothSem
+                    ? `
+                        <div class="sem-divider-title"><span>${esc(tr('f_sem1_full'))}</span><span class="num">${fmt(t.sem1)} ${esc(tr('cr'))}</span></div>
+                        <div class="list-items" data-auto-animate="teacher-streams-1" data-teacher-id="${t.id}" data-bulk="${inPopupBulk ? '1' : '0'}">${sem1Items.map(renderTeacherStreamCard).join('')}</div>
+                        <div class="sem-divider-title"><span>${esc(tr('f_sem2_full'))}</span><span class="num">${fmt(t.sem2)} ${esc(tr('cr'))}</span></div>
+                        <div class="list-items" data-auto-animate="teacher-streams-2" data-teacher-id="${t.id}" data-bulk="${inPopupBulk ? '1' : '0'}" style="${inPopupBulk ? 'padding-bottom:68px;' : ''}">${sem2Items.map(renderTeacherStreamCard).join('')}</div>`
+                    : `
+                        <div class="sem-divider-title"><span>${ctx.streams[0].semester === 1 ? esc(tr('f_sem1_full')) : esc(tr('f_sem2_full'))}</span><span class="num">${fmt(ctx.streams[0].semester === 1 ? t.sem1 : t.sem2)} ${esc(tr('cr'))}</span></div>
+                        <div class="list-items" data-auto-animate="teacher-streams" data-teacher-id="${t.id}" data-bulk="${inPopupBulk ? '1' : '0'}" style="${inPopupBulk ? 'padding-bottom:68px;' : ''}">${ctx.streams.map(renderTeacherStreamCard).join('')}</div>`);
+
+            const html = `
+                ${sheetHeader(t.full_name, editBtn, subTxt)}
                 ${canEdit && t.is_vacancy && !t.is_pool ? `
                     <button class="btn btn-ok btn-block" style="margin-bottom:10px;" data-action="hire-vacancy" data-id="${t.id}">
                         ${esc(tr('hire_on_vac_btn'))}
@@ -687,6 +733,10 @@
                     <div class="kpi-box"><div class="kpi-val">${fmt(t.sem2)}</div><div class="kpi-lbl">II ${esc(tr('sem'))}</div></div>
                     <div class="kpi-box"><div class="kpi-val">${fmt(t.year)}/${fmt(t.target)}</div><div class="kpi-lbl">${t.percent}%</div></div>
                 </div>
+                ${canEdit && !t.is_vacancy && t.free >= 0.5 ? `
+                    <button class="btn btn-soft btn-block" style="margin-bottom:8px;" data-action="open-pick-streams" data-id="${t.id}">
+                        ${esc(tr('pick_load_btn'))} (+${fmt(t.free)} ${esc(tr('cr'))})
+                    </button>` : ''}
                 <button class="btn btn-ghost btn-block" style="margin-bottom:12px;" data-action="preview-form2" data-id="${t.id}">
                     ${esc(tr('open_f2_a4'))}
                 </button>
@@ -699,42 +749,31 @@
                         </button>
                     </div>`;
                 })() : ''}
-                <div class="list-items" data-auto-animate="teacher-streams" data-teacher-id="${t.id}" data-bulk="${inPopupBulk ? '1' : '0'}" style="${inPopupBulk ? 'padding-bottom:68px;' : ''}">
-                ${ctx.streams.map((s) => {
-                    const sel = inPopupBulk && state.bulkIds.has(s.id);
-                    return `
-                    <article class="swipe-card sheet-swipe-card ${sel ? 'selected' : ''}" data-sid="${s.id}">
-                        ${canEdit ? `
-                        <button type="button" class="swipe-del-btn" data-action="swipe-unassign-stream" data-id="${s.id}" data-tid="${t.id}">
-                            ${unassignSvg}
-                            <span>${esc(tr('unassign_btn'))}</span>
-                        </button>` : ''}
-                        <div class="teacher-stream-cell" ${canEdit ? `data-swipeable="1" data-selectable="1" data-scope="teacher-streams" data-action="jump-stream" data-id="${s.id}" data-tid="${t.id}" style="cursor:pointer;"` : ''}>
-                            ${inPopupBulk ? `<div class="bulk-check">${sel ? checkSvg : ''}</div>` : ''}
-                            <div style="min-width:0;flex:1;">
-                                <div class="t-md">${esc(s.discipline)}</div>
-                                <div class="t-xs muted">${esc(s.groups)} · ${s.semester} ${esc(tr('sem'))}</div>
-                            </div>
-                            <span class="pill pill-lec num">${fmt(s.my_credits)} ${esc(tr('cr'))}</span>
-                        </div>
-                    </article>`;
-                }).join('')}
-                </div>`;
-            const curList = sheetBody.querySelector(`[data-auto-animate="teacher-streams"][data-teacher-id="${t.id}"][data-bulk="${inPopupBulk ? '1' : '0'}"]`);
-            if (curList) {
+                ${streamsSectionHtml}`;
+
+            const curLists = Array.from(sheetBody.querySelectorAll(`[data-teacher-id="${t.id}"][data-bulk="${inPopupBulk ? '1' : '0'}"]`));
+            if (curLists.length) {
                 const tpl = document.createElement('template');
                 tpl.innerHTML = html;
-                const curHead = sheetBody.querySelector('.row-start');
-                const nextHead = tpl.content.querySelector('.row-start');
-                if (curHead && nextHead && curHead.innerHTML !== nextHead.innerHTML) curHead.innerHTML = nextHead.innerHTML;
-                const curKpi = sheetBody.querySelector('.kpi-grid');
-                const nextKpi = tpl.content.querySelector('.kpi-grid');
-                if (curKpi && nextKpi && curKpi.innerHTML !== nextKpi.innerHTML) curKpi.innerHTML = nextKpi.innerHTML;
-                const curBar = sheetBody.querySelector('.bulk-bar-top');
-                const nextBar = tpl.content.querySelector('.bulk-bar-top');
-                if (curBar && nextBar && curBar.outerHTML !== nextBar.outerHTML) curBar.replaceWith(nextBar);
-                const nextList = tpl.content.querySelector('[data-auto-animate="teacher-streams"]');
-                if (patchAnimatedList(curList, nextList, 'data-sid')) return;
+                const nextLists = Array.from(tpl.content.querySelectorAll(`[data-teacher-id="${t.id}"][data-bulk="${inPopupBulk ? '1' : '0'}"]`));
+                const sameShape = nextLists.length === curLists.length
+                    && curLists.every((n, i) => n.getAttribute('data-auto-animate') === nextLists[i].getAttribute('data-auto-animate'));
+                if (sameShape) {
+                    const curHead = sheetBody.querySelector('.sheet-sticky-head');
+                    const nextHead = tpl.content.querySelector('.sheet-sticky-head');
+                    if (curHead && nextHead && curHead.innerHTML !== nextHead.innerHTML) curHead.innerHTML = nextHead.innerHTML;
+                    const curKpi = sheetBody.querySelector('.kpi-grid');
+                    const nextKpi = tpl.content.querySelector('.kpi-grid');
+                    if (curKpi && nextKpi && curKpi.innerHTML !== nextKpi.innerHTML) curKpi.innerHTML = nextKpi.innerHTML;
+                    const curBar = sheetBody.querySelector('.bulk-bar-top');
+                    const nextBar = tpl.content.querySelector('.bulk-bar-top');
+                    if (curBar && nextBar && curBar.outerHTML !== nextBar.outerHTML) curBar.replaceWith(nextBar);
+                    let ok = true;
+                    for (let i = 0; i < curLists.length; i++) {
+                        if (!patchAnimatedList(curLists[i], nextLists[i], 'data-sid')) { ok = false; break; }
+                    }
+                    if (ok) return;
+                }
             }
             sheetBody.innerHTML = html;
             attachAutoAnimate(sheetBody);
@@ -750,121 +789,129 @@
             const activePos = positions.find((p) => (f.position_ru || '').includes(p)) || positions[3];
             const activeDeg = degrees.find((d) => (f.degree_ru || '').includes(d)) || degrees[0];
             const title = isSelf ? tr('my_profile_edit_title') : (ctx.hire ? tr('t_form_hire') : (f.id ? tr('t_form_edit') : tr('t_form_new')));
-            const headerHint = isSelf ? `<div class="t-xs muted" style="margin-bottom:12px;">${esc(tr('my_profile_hint'))}</div>` : '';
+            const subHint = isSelf ? esc(tr('my_profile_hint')) : '';
 
             sheetBody.innerHTML = `
-                ${sheetHeader(title)}
-                ${headerHint}
+                ${sheetHeader(title, '', subHint)}
                 ${!ctx.hire && !isSelf ? `
-                <div class="segmented">
+                <div class="segmented" style="margin-bottom:12px;">
                     <button type="button" class="${!f.is_vacancy ? 'active' : ''}" data-action="tf-vac-toggle" data-vac="0">${esc(tr('t_type_staff'))}</button>
                     <button type="button" class="${f.is_vacancy ? 'active' : ''}" data-action="tf-vac-toggle" data-vac="1">${esc(tr('t_type_vac'))}</button>
                 </div>` : ''}
-                <div class="form-group">
-                    <label class="form-lbl">${esc(f.is_vacancy ? tr('lbl_vac_name') : tr('lbl_fio'))}</label>
-                    <input id="tfFullName" class="field-input" value="${esc(f.full_name)}" placeholder="${esc(f.is_vacancy ? tr('ph_vac_name') : tr('ph_fio'))}">
-                </div>
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('lbl_pos'))}</label>
-                    <div class="choice-pills">
-                        ${positions.map((p) => `
-                            <button type="button" class="choice-pill ${activePos === p ? 'active' : ''}" data-action="tf-pick" data-field="position_ru" data-val="${esc(p)}">${esc(p)}</button>`).join('')}
+                <div class="form-section-card">
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(f.is_vacancy ? tr('lbl_vac_name') : tr('lbl_fio'))}</label>
+                        <input id="tfFullName" class="field-input" value="${esc(f.full_name)}" placeholder="${esc(f.is_vacancy ? tr('ph_vac_name') : tr('ph_fio'))}">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_pos'))}</label>
+                        <div class="choice-pills">
+                            ${positions.map((p) => `
+                                <button type="button" class="choice-pill ${activePos === p ? 'active' : ''}" data-action="tf-pick" data-field="position_ru" data-val="${esc(p)}">${esc(p)}</button>`).join('')}
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_deg'))}</label>
+                        <div class="choice-pills">
+                            ${degrees.map((d) => `
+                                <button type="button" class="choice-pill ${activeDeg === d ? 'active' : ''}" data-action="tf-pick" data-field="degree_ru" data-val="${esc(d)}">${esc(d)}</button>`).join('')}
+                        </div>
                     </div>
                 </div>
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('lbl_deg'))}</label>
-                    <div class="choice-pills">
-                        ${degrees.map((d) => `
-                            <button type="button" class="choice-pill ${activeDeg === d ? 'active' : ''}" data-action="tf-pick" data-field="degree_ru" data-val="${esc(d)}">${esc(d)}</button>`).join('')}
-                    </div>
-                </div>
-                ${isSelf ? `
-                <div class="card" style="background:var(--bg);margin-bottom:12px;padding:10px 12px;">
-                    <div class="row-between t-sm">
+                <div class="form-section-card">
+                    ${isSelf ? `
+                    <div class="row-between t-sm" style="margin-bottom:4px;">
                         <span class="muted">${esc(tr('lbl_rate'))} / ${esc(tr('my_norm'))}</span>
                         <strong class="num">${f.rate} ${esc(tr('rate_short'))} · ${f.target} ${esc(tr('cr'))}</strong>
                     </div>
-                    <div class="t-xs muted" style="margin-top:3px;">${esc(tr('rate_fixed_hint'))}</div>
-                </div>
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('lbl_comp'))}</label>
-                    <textarea id="tfComp" class="field-input" rows="3" placeholder="${esc(tr('ph_comp'))}" style="resize:vertical;">${esc(f.competencies || '')}</textarea>
-                </div>
-                ` : `
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('lbl_rate'))}</label>
-                    <div class="choice-pills num">
-                        ${[0.25, 0.5, 0.75, 1.0, 1.25, 1.5].map((r) => `
-                            <button type="button" class="choice-pill ${Number(f.rate) === r ? 'active' : ''}" data-action="tf-pick" data-field="rate" data-val="${r}" data-norm="${norm}">${r}</button>`).join('')}
+                    <div class="t-xs muted" style="margin-bottom:10px;">${esc(tr('rate_fixed_hint'))}</div>
+                    ` : `
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_rate'))}</label>
+                        <div class="choice-pills num">
+                            ${[0.25, 0.5, 0.75, 1.0, 1.25, 1.5].map((r) => `
+                                <button type="button" class="choice-pill ${Number(f.rate) === r ? 'active' : ''}" data-action="tf-pick" data-field="rate" data-val="${r}" data-norm="${norm}">${r}</button>`).join('')}
+                        </div>
                     </div>
-                </div>
-                <div class="form-grid-2">
                     <div class="form-group">
                         <label class="form-lbl">${esc(tr('lbl_target'))}</label>
                         <input id="tfTarget" type="number" step="0.5" class="field-input num" value="${f.target}">
                     </div>
+                    `}
                     <div class="form-group">
                         <label class="form-lbl">${esc(tr('lbl_comp'))}</label>
-                        <input id="tfComp" class="field-input" value="${esc(f.competencies)}" placeholder="${esc(tr('ph_comp'))}">
+                        <textarea id="tfComp" class="field-input" rows="2" placeholder="${esc(tr('ph_comp'))}" style="resize:vertical;">${esc(f.competencies || '')}</textarea>
                     </div>
+                    ${!isSelf && !f.is_vacancy ? `
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_role'))}</label>
+                        <div class="segmented compact">
+                            ${['teacher', 'viewer', 'admin'].map((r) => `
+                                <button type="button" class="${(f.role || 'teacher') === r ? 'active' : ''}" data-action="tf-pick" data-field="role" data-val="${r}">${esc(roleName(r))}</button>`).join('')}
+                        </div>
+                    </div>` : ''}
                 </div>
-                ${!f.is_vacancy ? `
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('lbl_role'))}</label>
-                    <div class="segmented compact">
-                        ${['teacher', 'viewer', 'admin'].map((r) => `
-                            <button type="button" class="${(f.role || 'teacher') === r ? 'active' : ''}" data-action="tf-pick" data-field="role" data-val="${r}">${esc(roleName(r))}</button>`).join('')}
-                    </div>
-                </div>` : ''}
-                `}
-                <button class="btn btn-primary btn-block" data-action="save-teacher-form">${esc(tr('save_btn'))}</button>
                 ${f.id && !ctx.hire && !isSelf ? `
-                    <button class="btn btn-danger btn-block" style="margin-top:8px;" data-action="del-teacher" data-id="${f.id}" data-armed="${ctx.confirmDel ? '1' : '0'}">
+                    <button class="btn btn-danger btn-block" style="margin-bottom:8px;" data-action="del-teacher" data-id="${f.id}" data-armed="${ctx.confirmDel ? '1' : '0'}">
                         ${esc(ctx.confirmDel ? tr('confirm_del_btn') : tr('delete_btn'))}
                     </button>` : ''}
                 ${isSelf ? `
-                    <button type="button" class="btn btn-ghost btn-block" style="margin-top:8px;color:var(--err);" data-action="logout-me">
+                    <button type="button" class="btn btn-ghost btn-block" style="margin-bottom:8px;color:var(--err);" data-action="logout-me">
                         ${esc(tr('logout_btn'))}
-                    </button>` : ''}`;
+                    </button>` : ''}
+                <div class="sheet-sticky-foot">
+                    <button class="btn btn-primary btn-block" data-action="save-teacher-form">${esc(tr('save_btn'))}</button>
+                </div>`;
             return;
         }
 
         if (ctx.type === 'stream-form') {
             const f = ctx.form;
+            const suggHtml = !f.id ? renderDiscSuggestionsHtml(f.discipline_ru || '', f.semester) : '';
             sheetBody.innerHTML = `
                 ${sheetHeader(f.id ? tr('s_form_edit') : tr('s_form_new'))}
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('lbl_disc_ru'))}</label>
-                    <input id="sfDiscRu" class="field-input" value="${esc(f.discipline_ru)}" placeholder="Компьютерные сети">
-                </div>
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('lbl_disc_kk'))}</label>
-                    <input id="sfDiscKk" class="field-input" value="${esc(f.discipline_kk)}" placeholder="Компьютерлік желілер">
-                </div>
-                <div class="form-grid-2">
+                <div class="form-section-card">
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_disc_ru'))}</label>
+                        <input id="sfDiscRu" class="field-input" value="${esc(f.discipline_ru)}" placeholder="Компьютерные сети" data-action="sf-disc-input">
+                        ${!f.id ? `<div id="sfDiscSuggestBox">${suggHtml}</div>` : ''}
+                    </div>
+                    <div class="form-group">
+                        <label class="form-lbl">${esc(tr('lbl_disc_kk'))}</label>
+                        <input id="sfDiscKk" class="field-input" value="${esc(f.discipline_kk)}" placeholder="Компьютерлік желілер">
+                    </div>
                     <div class="form-group">
                         <label class="form-lbl">${esc(tr('lbl_groups'))}</label>
                         <input id="sfGroups" class="field-input" value="${esc(f.groups)}" placeholder="ВТ-21, ИС-21">
                     </div>
-                    <div class="form-group">
-                        <label class="form-lbl">${esc(tr('lbl_students'))}</label>
-                        <input id="sfStudents" type="number" class="field-input num" value="${f.students}">
-                    </div>
                 </div>
-                <div class="form-grid-2">
-                    <div class="form-group">
-                        <label class="form-lbl">${esc(tr('lbl_credits'))}</label>
-                        <input id="sfCredits" type="number" step="0.5" min="0.5" class="field-input num" value="${f.credits}">
-                    </div>
-                    <div class="form-group">
-                        <label class="form-lbl">${esc(tr('lbl_sem'))}</label>
-                        <div class="segmented compact">
-                            <button type="button" class="${Number(f.semester) === 1 ? 'active' : ''}" data-action="sf-pick" data-field="semester" data-val="1">1 ${esc(tr('sem'))}</button>
-                            <button type="button" class="${Number(f.semester) === 2 ? 'active' : ''}" data-action="sf-pick" data-field="semester" data-val="2">2 ${esc(tr('sem'))}</button>
+                <div class="form-section-card">
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label class="form-lbl">${esc(tr('lbl_credits'))}</label>
+                            <input id="sfCredits" type="number" step="0.5" min="0.5" class="field-input num" value="${f.credits}">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-lbl">${esc(tr('lbl_students'))}</label>
+                            <input id="sfStudents" type="number" class="field-input num" value="${f.students}">
                         </div>
                     </div>
-                </div>
-                <div class="form-grid-2">
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label class="form-lbl">${esc(tr('lbl_sem'))}</label>
+                            <div class="segmented compact">
+                                <button type="button" class="${Number(f.semester) === 1 ? 'active' : ''}" data-action="sf-pick" data-field="semester" data-val="1">1 ${esc(tr('sem'))}</button>
+                                <button type="button" class="${Number(f.semester) === 2 ? 'active' : ''}" data-action="sf-pick" data-field="semester" data-val="2">2 ${esc(tr('sem'))}</button>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-lbl">${esc(tr('lbl_level'))}</label>
+                            <div class="segmented compact">
+                                <button type="button" class="${Number(f.level) === 0 ? 'active' : ''}" data-action="sf-pick" data-field="level" data-val="0">${esc(tr('lvl_bach_short'))}</button>
+                                <button type="button" class="${Number(f.level) >= 1 ? 'active' : ''}" data-action="sf-pick" data-field="level" data-val="1">${esc(tr('lvl_mag_short'))}</button>
+                            </div>
+                        </div>
+                    </div>
                     <div class="form-group">
                         <label class="form-lbl">${esc(tr('lbl_kind'))}</label>
                         <div class="segmented compact">
@@ -872,19 +919,14 @@
                             <button type="button" class="${!f.with_lecture ? 'active' : ''}" data-action="sf-pick" data-field="with_lecture" data-val="0">${esc(tr('lab_badge'))}</button>
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label class="form-lbl">${esc(tr('lbl_level'))}</label>
-                        <div class="segmented compact">
-                            <button type="button" class="${Number(f.level) === 0 ? 'active' : ''}" data-action="sf-pick" data-field="level" data-val="0">${esc(tr('lvl_bach'))}</button>
-                            <button type="button" class="${Number(f.level) >= 1 ? 'active' : ''}" data-action="sf-pick" data-field="level" data-val="1">${esc(tr('lvl_mag'))}</button>
-                        </div>
-                    </div>
                 </div>
-                <button class="btn btn-primary btn-block" data-action="save-stream-form">${esc(tr('save_btn'))}</button>
                 ${f.id ? `
-                    <button class="btn btn-danger btn-block" style="margin-top:8px;" data-action="del-stream" data-id="${f.id}" data-armed="${ctx.confirmDel ? '1' : '0'}">
+                    <button class="btn btn-danger btn-block" style="margin-bottom:8px;" data-action="del-stream" data-id="${f.id}" data-armed="${ctx.confirmDel ? '1' : '0'}">
                         ${esc(ctx.confirmDel ? tr('confirm_del_btn') : tr('delete_btn'))}
-                    </button>` : ''}`;
+                    </button>` : ''}
+                <div class="sheet-sticky-foot">
+                    <button class="btn btn-primary btn-block" data-action="save-stream-form">${esc(tr('save_btn'))}</button>
+                </div>`;
             return;
         }
 
@@ -936,7 +978,9 @@
                             </button>`).join('')}
                     </div>
                 </div>` : ''}
-                <button class="btn btn-primary btn-block" data-action="save-user-form">${esc(tr('save_btn'))}</button>`;
+                <div class="sheet-sticky-foot">
+                    <button class="btn btn-primary btn-block" data-action="save-user-form">${esc(tr('save_btn'))}</button>
+                </div>`;
             return;
         }
 
@@ -944,25 +988,29 @@
             const d = state.department;
             sheetBody.innerHTML = `
                 ${sheetHeader(tr('dept_title'))}
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('lbl_dept_ru'))}</label>
-                    <input id="dfNameRu" class="field-input" value="${esc(d.name_ru)}">
-                </div>
-                <div class="form-group">
-                    <label class="form-lbl">${esc(tr('lbl_dept_kk'))}</label>
-                    <input id="dfNameKk" class="field-input" value="${esc(d.name_kk)}">
-                </div>
-                <div class="form-grid-2">
+                <div class="form-section-card">
                     <div class="form-group">
-                        <label class="form-lbl">${esc(tr('lbl_acad_year'))}</label>
-                        <input id="dfYear" class="field-input num" value="${esc(d.academic_year)}">
+                        <label class="form-lbl">${esc(tr('lbl_dept_ru'))}</label>
+                        <input id="dfNameRu" class="field-input" value="${esc(d.name_ru)}">
                     </div>
                     <div class="form-group">
-                        <label class="form-lbl">${esc(tr('lbl_base_norm'))}</label>
-                        <input id="dfNorm" type="number" step="1" class="field-input num" value="${d.norm_credits}">
+                        <label class="form-lbl">${esc(tr('lbl_dept_kk'))}</label>
+                        <input id="dfNameKk" class="field-input" value="${esc(d.name_kk)}">
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label class="form-lbl">${esc(tr('lbl_acad_year'))}</label>
+                            <input id="dfYear" class="field-input num" value="${esc(d.academic_year)}">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-lbl">${esc(tr('lbl_base_norm'))}</label>
+                            <input id="dfNorm" type="number" step="1" class="field-input num" value="${d.norm_credits}">
+                        </div>
                     </div>
                 </div>
-                <button class="btn btn-primary btn-block" data-action="save-dept-form">${esc(tr('save_btn'))}</button>`;
+                <div class="sheet-sticky-foot">
+                    <button class="btn btn-primary btn-block" data-action="save-dept-form">${esc(tr('save_btn'))}</button>
+                </div>`;
             return;
         }
 
@@ -981,20 +1029,12 @@
         if (ctx.type === 'import-sheet') {
             state.importReplace = false;
             const tplUrl = `/api/tma/export/template-csv?dl_token=${encodeURIComponent(state.dlToken)}`;
-            const docSvg = icon('fileText', 20, '', 2);
             const uploadCloudSvg = icon('upload', 24, '', 2);
             const downloadSvg = icon('download', 14, '', 2);
 
             sheetBody.innerHTML = `
+                ${sheetHeader(tr('import_title'), '', esc(tr('import_desc')))}
                 <div class="import-sheet-wrap">
-                    <div class="import-head">
-                        <div class="import-head-icon">${docSvg}</div>
-                        <div>
-                            <div class="t-lg fw-7">${esc(tr('import_title'))}</div>
-                            <div class="t-xs muted" style="margin-top:2px;">${esc(tr('import_desc'))}</div>
-                        </div>
-                    </div>
-
                     <div class="segmented import-mode-seg" role="group">
                         <button type="button" class="active" data-action="set-import-mode" data-mode="append">
                             ${esc(tr('import_mode_append'))}
@@ -1159,8 +1199,86 @@
                     </div>
                     <textarea id="reqChangeReason" rows="2" class="field-input" placeholder="${esc(tr('req_reason_ph'))}">${esc(ctx.reason || '')}</textarea>
                 </div>
-                <button type="button" class="btn btn-primary btn-block" data-action="submit-request-change">${esc(tr('my_send'))}</button>`;
+                <div class="sheet-sticky-foot">
+                    <button type="button" class="btn btn-primary btn-block" data-action="submit-request-change">${esc(tr('my_send'))}</button>
+                </div>`;
+            return;
         }
+
+        if (ctx.type === 'pick-streams-for-teacher') {
+            const t = state.teachers.find((x) => x.id === ctx.teacherId) || ctx.teacher;
+            if (!t) return;
+            const freeCap = Math.max(0, Number(t.free || 0));
+            const avail = (state.streams || []).filter((s) => {
+                const alreadyIn = (s.allocations || []).some((a) => a.teacher_id === t.id);
+                if (alreadyIn) return false;
+                return s.status !== 'full' || s.has_vacancy;
+            });
+            const streamNeed = (s) => {
+                if (s.remaining > 0.05) return s.remaining;
+                const vac = (s.allocations || []).find((a) => a.is_vacancy);
+                return vac ? vac.credits : s.credits;
+            };
+            const fits = avail.filter((s) => streamNeed(s) <= freeCap + 0.05).sort((a, b) => streamNeed(b) - streamNeed(a));
+            const others = avail.filter((s) => streamNeed(s) > freeCap + 0.05).sort((a, b) => streamNeed(a) - streamNeed(b));
+
+            const renderPickRow = (s) => {
+                const need = streamNeed(s);
+                const vac = s.remaining <= 0.05 ? (s.allocations || []).find((a) => a.is_vacancy) : null;
+                return `
+                <div class="cand-row">
+                    <div style="min-width:0;flex:1;">
+                        <div class="t-md">${esc(s.discipline)}</div>
+                        <div class="t-xs muted num">
+                            ${esc(s.groups)} · ${s.semester} ${esc(tr('sem'))} · <strong>${fmt(need)} ${esc(tr('cr'))}</strong>
+                            ${vac ? ` · <span class="c-warn">${esc(tr('vac_badge'))}</span>` : ''}
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" data-action="assign-picked-stream" data-sid="${s.id}" data-tid="${t.id}" data-replace-tid="${vac ? vac.teacher_id : ''}">
+                        ${esc(tr('assign_1tap'))}
+                    </button>
+                </div>`;
+            };
+
+            const sub = `${esc(t.short_name)} · ${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))} (+${fmt(freeCap)} ${esc(tr('free_rem'))})`;
+            sheetBody.innerHTML = `
+                ${sheetHeader(tr('pick_load_title'), '', sub)}
+                ${!avail.length ? `<div class="empty-state">${esc(tr('pick_load_empty'))}</div>` : `
+                    ${fits.length ? `<div class="sem-divider-title"><span>${esc(tr('pick_load_fits'))}</span><span class="num">${fits.length}</span></div>${fits.map(renderPickRow).join('')}` : ''}
+                    ${others.length ? `<div class="sem-divider-title"><span>${esc(tr('pick_load_other'))}</span><span class="num">${others.length}</span></div>${others.map(renderPickRow).join('')}` : ''}
+                `}`;
+        }
+    }
+
+    function renderDiscSuggestionsHtml(rawInput, semester) {
+        const val = (rawInput || '').trim();
+        const lower = val.toLowerCase();
+        const unique = new Map();
+        (state.streams || []).forEach((s) => {
+            const key = (s.discipline_ru || s.discipline || '').trim().toLowerCase();
+            if (!key || unique.has(key)) return;
+            unique.set(key, s);
+        });
+        const exact = lower ? unique.get(lower) : null;
+        const matches = Array.from(unique.values())
+            .filter((s) => !lower || `${s.discipline_ru} ${s.discipline_kk}`.toLowerCase().includes(lower))
+            .slice(0, 6);
+
+        let hintHtml = '';
+        if (val) {
+            if (exact) {
+                hintHtml = `<div class="disc-match-hint"><span class="dot dot-ok"></span><span>${esc(tr('disc_match_existing'))} «${esc(exact.discipline_ru || exact.discipline)}»</span></div>`;
+            } else {
+                hintHtml = `<div class="disc-match-hint"><span class="dot dot-warn"></span><span>${esc(tr('disc_match_new'))}</span></div>`;
+            }
+        }
+        const pillsHtml = (!exact && matches.length)
+            ? `<div class="disc-sugg-list">${matches.map((s) => `
+                <button type="button" class="disc-sugg-pill" data-action="sf-pick-disc" data-sid="${s.id}">
+                    ${esc(s.discipline_ru || s.discipline)}
+                </button>`).join('')}</div>`
+            : '';
+        return hintHtml + pillsHtml;
     }
 
     function updateSplitDom(ctx) {
@@ -1230,6 +1348,7 @@
             showIosConfirm,
             showOverCapDialog,
             updateSplitDom,
+            renderDiscSuggestionsHtml,
             captureAppScroll,
             restoreAppScrollIfIdle,
             syncBackBtn,
