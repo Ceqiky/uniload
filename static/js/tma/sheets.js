@@ -531,14 +531,28 @@
                     </div>`;
                 }).join('');
 
-                modeBodyHtml = `
-                    ${allocBar}
-                    ${topHtml ? `<div class="t-xs fw-7 muted" style="margin-bottom:7px;">${esc(tr('top3_title'))}</div>${topHtml}` : ''}
-                    <div class="t-xs fw-7 muted" style="margin:12px 0 7px;">${esc(tr('all_teachers'))}</div>
-                    <input class="field-input" style="margin-bottom:8px;" placeholder="${esc(tr('search_teachers'))}" value="${esc(ctx.q || '')}" data-action="sheet-search">
-                    <div id="sheetAllTeachersList">
-                        ${renderSheetCandidatesHtml(ctx)}
-                    </div>`;
+                const candSkeletonHtml = `
+                    <div class="t-xs fw-7 muted" style="margin-bottom:7px;">${esc(tr('top3_title'))}</div>
+                    ${Array.from({ length: 3 }, (_, i) => `
+                        <div class="sk-cand">
+                            <div class="sk-box sk-circle" style="width:38px;height:38px;"></div>
+                            <div style="flex:1;min-width:0;">
+                                <div class="sk-box sk-line" style="width:${54 + (i % 2) * 14}%;height:14px;margin-bottom:6px;"></div>
+                                <div class="sk-box sk-line" style="width:68%;height:11px;margin-bottom:0;"></div>
+                            </div>
+                            <div class="sk-box sk-pill" style="width:74px;height:32px;border-radius:10px;"></div>
+                        </div>`).join('')}`;
+
+                modeBodyHtml = ctx.loadingCandidates
+                    ? `${allocBar}${candSkeletonHtml}`
+                    : `
+                        ${allocBar}
+                        ${topHtml ? `<div class="t-xs fw-7 muted" style="margin-bottom:7px;">${esc(tr('top3_title'))}</div>${topHtml}` : ''}
+                        <div class="t-xs fw-7 muted" style="margin:12px 0 7px;">${esc(tr('all_teachers'))}</div>
+                        <input class="field-input" style="margin-bottom:8px;" placeholder="${esc(tr('search_teachers'))}" value="${esc(ctx.q || '')}" data-action="sheet-search">
+                        <div id="sheetAllTeachersList">
+                            ${renderSheetCandidatesHtml(ctx)}
+                        </div>`;
             }
 
             const activeMode = ctx.mode === 'split' ? 'split' : 'quick';

@@ -818,13 +818,9 @@
     function renderAccessPane() {
         if (!state.usersList) { loadUsers(); return renderListSkeleton(4, 'user'); }
         const plusSvg = icon('plus', 18, '', 2.3);
-        const copySvg = icon('copy', 13, '', 2.1);
         const headBar = `
             <div class="section-bar">
                 <div class="section-left">
-                    <button type="button" class="sec-pill-btn" data-action="copy-all-invites">
-                        ${copySvg}<span>${esc(tr('copy_all_invites'))}</span>
-                    </button>
                     <span class="num">${esc(tr('teachers_found'))}: <strong>${state.usersList.length}</strong></span>
                 </div>
                 <button type="button" class="sec-icon-btn" data-action="open-user-form" aria-label="${esc(tr('add_user'))}">
