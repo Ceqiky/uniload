@@ -602,6 +602,8 @@
             const sel = inTeacherBulk && state.bulkIds.has(t.id);
             const color = t.is_vacancy ? 'var(--warn)'
                 : (t.status === 'overload' ? 'var(--err)' : (t.status === 'underload' ? 'var(--warn)' : 'var(--ok)'));
+            const textColor = t.is_vacancy ? 'var(--warn-fg)'
+                : (t.status === 'overload' ? 'var(--err-fg)' : (t.status === 'underload' ? 'var(--warn-fg)' : 'var(--ok-fg)'));
             const badgeHtml = t.is_pool
                 ? `<span class="pill pill-mag">${esc(tr('pool_badge'))}</span>`
                 : (t.is_vacancy
@@ -631,14 +633,14 @@
                                     <div class="t-sm muted">${esc(t.position)}${t.degree ? ` · ${esc(t.degree)}` : ''} · ${t.rate} ${esc(tr('rate_short'))}</div>
                                 </div>
                                 <div style="text-align:right;" class="num">
-                                    <span class="t-md fw-7" style="color:${color};">${fmt(t.year)}</span>
+                                    <span class="t-md fw-7" style="color:${textColor};">${fmt(t.year)}</span>
                                     <span class="t-xs muted"> / ${fmt(t.target)} ${esc(tr('cr'))}</span>
                                 </div>
                             </div>
                             <div class="meter"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
                             <div class="row-between t-xs muted num">
                                 <span>I: ${fmt(t.sem1)} · II: ${fmt(t.sem2)} ${esc(tr('cr'))}</span>
-                                <span class="fw-6" style="color:${color};">${t.percent}% (${t.free >= 0 ? '+' : ''}${fmt(t.free)}) ›</span>
+                                <span class="fw-6" style="color:${textColor};">${t.percent}% (${t.free >= 0 ? '+' : ''}${fmt(t.free)}) ›</span>
                             </div>
                         </div>
                     </div>
@@ -716,16 +718,17 @@
         const rows = bad.map((t) => {
             const over = t.status === 'overload';
             const color = over ? 'var(--err)' : 'var(--warn)';
+            const textColor = over ? 'var(--err-fg)' : 'var(--warn-fg)';
             return `
             <div class="card tap" data-action="open-teacher" data-id="${t.id}">
                 <div class="row-between">
                     <div class="t-md">${esc(t.short_name)}</div>
-                    <span class="t-md fw-7 num" style="color:${color};">${t.free >= 0 ? '+' : ''}${fmt(t.free)} ${esc(tr('cr'))}</span>
+                    <span class="t-md fw-7 num" style="color:${textColor};">${t.free >= 0 ? '+' : ''}${fmt(t.free)} ${esc(tr('cr'))}</span>
                 </div>
                 <div class="meter"><span style="width:${Math.min(100, t.percent)}%;background:${color};"></span></div>
                 <div class="row-between t-xs muted num">
                     <span>${fmt(t.year)} / ${fmt(t.target)} ${esc(tr('cr'))}</span>
-                    <span style="color:${color};font-weight:600;">${t.percent}% ›</span>
+                    <span style="color:${textColor};font-weight:600;">${t.percent}% ›</span>
                 </div>
             </div>`;
         }).join('');
