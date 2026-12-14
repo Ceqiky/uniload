@@ -5,9 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <title>UniLoad</title>
+    {% if is_apk %}
+    <script src="/static/js/tma/apk_shim.js?v={{ asset_v }}"></script>
+    {% else %}
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    {% endif %}
     <script type="module">
-        import('https://cdn.jsdelivr.net/npm/@formkit/auto-animate@0.8.2/index.min.mjs')
+        import('/static/js/vendor/auto-animate.min.mjs')
             .then((mod) => {
                 window.autoAnimate = mod.default || mod.autoAnimate;
                 window.dispatchEvent(new CustomEvent('tma:autoanimate-ready'));

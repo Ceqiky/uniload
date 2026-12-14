@@ -130,12 +130,21 @@ def authenticate():
                 user['verified'] = True
                 return 'ok', user
 
-        if config.DEV_MODE and session.get('dev_user_id'):
-            user = _user_row(conn, 'u.id = ?', (session['dev_user_id'],))
-            if user:
-                user['auth_source'] = 'dev'
-                user['verified'] = False
-                return 'ok', user
+        if config.DEV_MODE:
+            dev_uid = session.get('dev_user_id')
+            if dev_uid:
+                user = _user_row(conn, 'u.id = ?', (dev_uid,))
+                if user:
+                    user['auth_source'] = 'dev'
+                    user['verified'] = False
+                    return 'ok', user
+            elif config.APK_MODE and dev_uid is None:
+                user = _user_row(conn, "u.role = 'admin' ORDER BY u.id LIMIT 1", ())
+                if user:
+                    session['dev_user_id'] = user['id']
+                    user['auth_source'] = 'dev'
+                    user['verified'] = False
+                    return 'ok', user
 
         return 'anonymous', {'dev_mode': config.DEV_MODE}
     finally:

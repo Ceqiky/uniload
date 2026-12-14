@@ -559,6 +559,7 @@ def _tma_asset_version():
     mtimes = []
     for rel in (
         'css/tma.css',
+        'js/tma/apk_shim.js',
         'js/tma/i18n.js',
         'js/tma/views.js',
         'js/tma/sheets.js',
@@ -574,7 +575,7 @@ def _tma_asset_version():
 @app.route('/mobile')
 @app.route('/tma')
 def mobile():
-    resp = app.make_response(render_template('mobile.html', asset_v=_tma_asset_version()))
+    resp = app.make_response(render_template('mobile.html', asset_v=_tma_asset_version(), is_apk=config.APK_MODE))
     resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     return resp
 

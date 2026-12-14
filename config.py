@@ -24,6 +24,10 @@ def webhook_secret():
 # and the coursework defence). Defaults to ON only when no bot token is configured.
 DEV_MODE = os.getenv('UNILOAD_DEV', '1' if not BOT_TOKEN else '0') == '1'
 
+# APK mode: embedded offline Android build. Uses local assets, auto-signs in as admin
+# on first launch (with role switching still available), and bridges native Android APIs.
+APK_MODE = os.getenv('UNILOAD_APK', '0') == '1'
+
 # initData older than this is rejected (replay protection), seconds.
 INIT_DATA_MAX_AGE = int(os.getenv('INIT_DATA_MAX_AGE', str(24 * 3600)))
 
