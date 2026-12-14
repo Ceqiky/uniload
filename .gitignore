@@ -37,3 +37,12 @@ task-*.log
 
 # Reference repos / scratch
 reference_repos/
+
+# Android Gradle build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/*.jks
+dist/
+

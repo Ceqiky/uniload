@@ -59,6 +59,7 @@
             tg?.setHeaderColor?.('secondary_bg_color');
             tg?.setBackgroundColor?.('secondary_bg_color');
             tg?.setBottomBarColor?.('secondary_bg_color');
+            window.UniLoadAndroid?.setDarkTheme?.(dark);
         } catch (_) {}
     }
     function syncSafeArea() {
@@ -442,6 +443,9 @@
 
     function downloadExternal(url, filename) {
         const abs = new URL(url, location.origin).href;
+        if (window.UniLoadAndroid?.downloadFile) {
+            try { window.UniLoadAndroid.downloadFile(abs, filename || 'export'); return; } catch (_) {}
+        }
         if (tg?.downloadFile && INIT_DATA) {
             try { tg.downloadFile({ url: abs, file_name: filename }); return; } catch (_) {}
         }
@@ -1569,7 +1573,9 @@
             } else if (act === 'share-a4-pdf' || act === 'download-a4-pdf') {
                 haptic.tap('medium');
                 const fullUrl = location.origin + state.a4PdfUrl;
-                if (navigator.share && navigator.canShare) {
+                if (window.UniLoadAndroid?.shareFile) {
+                    window.UniLoadAndroid.shareFile(fullUrl, state.a4PdfName || 'report.pdf');
+                } else if (navigator.share && navigator.canShare) {
                     navigator.share({
                         title: document.getElementById('a4Title')?.textContent || state.a4PdfName,
                         url: fullUrl,
@@ -1930,6 +1936,37 @@
         }, { passive: true });
     })();
 
+
+    window.__tmaHandleBack = () => {
+        if (state.a4Open) {
+            closeA4Preview();
+            return true;
+        }
+        if (state.sheetOpen) {
+            closeSheet();
+            return true;
+        }
+        if (state.bulkMode) {
+            exitBulkMode(true);
+            return true;
+        }
+        if (state.search) {
+            state.search = '';
+            const inp = document.getElementById('searchInput');
+            if (inp) inp.value = '';
+            const clr = document.getElementById('searchClear');
+            if (clr) clr.style.display = 'none';
+            renderMain();
+            return true;
+        }
+        if (state.authStatus === 'ok' && state.perms.has('view_all') && state.tab !== 'streams') {
+            state.tab = 'streams';
+            renderAll();
+            document.getElementById('appScroll')?.scrollTo({ top: 0 });
+            return true;
+        }
+        return false;
+    };
 
     api('/api/tma/bootstrap').then(applyBootstrap).catch(() => {
         document.getElementById('mainScreen').innerHTML = `<div class="empty-state">Ошибка подключения</div>`;

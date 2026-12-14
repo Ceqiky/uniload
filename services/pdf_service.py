@@ -8,7 +8,15 @@ from services.load_service import get_teacher_profile
 from services.report_service import get_form_3_data
 from services.workload_ops import get_department_settings
 
+_BUNDLED_FONTS_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'static', 'fonts'
+)
+
 _FONT_CANDIDATES = [
+    (
+        os.path.join(_BUNDLED_FONTS_DIR, 'DejaVuSerif.ttf'),
+        os.path.join(_BUNDLED_FONTS_DIR, 'DejaVuSerif-Bold.ttf'),
+    ),
     (
         '/System/Library/Fonts/Supplemental/Times New Roman.ttf',
         '/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf',
@@ -24,6 +32,14 @@ _FONT_CANDIDATES = [
     (
         '/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf',
         '/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf',
+    ),
+    (
+        '/system/fonts/NotoSerif-Regular.ttf',
+        '/system/fonts/NotoSerif-Bold.ttf',
+    ),
+    (
+        '/system/fonts/Roboto-Regular.ttf',
+        '/system/fonts/Roboto-Bold.ttf',
     ),
 ]
 

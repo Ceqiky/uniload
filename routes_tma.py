@@ -337,7 +337,10 @@ def api_dev_login():
     data = request.get_json(silent=True) or {}
     uid = data.get('user_id')
     if not uid:
-        session.pop('dev_user_id', None)
+        if config.APK_MODE:
+            session['dev_user_id'] = 0
+        else:
+            session.pop('dev_user_id', None)
         g.auth_status, g.auth_payload = 'anonymous', {'dev_mode': True}
         return jsonify(_build_bootstrap(get_current_lang()))
     session['dev_user_id'] = int(uid)

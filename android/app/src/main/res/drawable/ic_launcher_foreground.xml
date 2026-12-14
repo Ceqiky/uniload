@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Academic workload bars inside clean U-shaped card emblem -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,34 L44,34 L44,61 C44,66.5 48.5,71 54,71 C59.5,71 64,66.5 64,61 L64,34 L72,34 L72,61 C72,70.9 63.9,79 54,79 C44.1,79 36,70.9 36,61 Z" />
+    <!-- Load indicator accent bar -->
+    <path
+        android:fillColor="#93C5FD"
+        android:pathData="M49,40 L59,40 L59,46 L49,46 Z" />
+    <path
+        android:fillColor="#DBEAFE"
+        android:pathData="M49,50 L59,50 L59,59 L49,59 Z" />
+</vector>
